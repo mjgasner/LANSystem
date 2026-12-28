@@ -1,4 +1,5 @@
 using LANCommander.SDK.Enums;
+using LANCommander.SDK.Exceptions;
 using System;
 using System.ComponentModel;
 using System.Linq;
@@ -28,6 +29,7 @@ public partial class ShellViewModel : ViewModelBase
     private readonly IServiceProvider _serviceProvider;
     private readonly ILogger<ShellViewModel> _logger;
     private readonly INavigationService _navigationService;
+    private readonly KeepAliveService _keepAlive;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ContentViewTitle))]
@@ -223,6 +225,7 @@ public partial class ShellViewModel : ViewModelBase
     public DownloadQueueViewModel   DownloadQueue            { get; private set; } = null!;
     public SettingsViewModel        SettingsViewModel        { get; private set; } = null!;
     public ProfileViewModel         Profile                  { get; private set; } = null!;
+    public EditProfileViewModel     EditProfileViewModel     { get; private set; } = null!;
     public ChatWindowViewModel      Chat                     { get; private set; } = null!;
     public PackagingWizardViewModel PackagingWizardViewModel { get; private set; } = null!;
 
@@ -259,6 +262,10 @@ public partial class ShellViewModel : ViewModelBase
         _navigationService = serviceProvider.GetRequiredService<INavigationService>();
 
         _navigationService.PropertyChanged += OnNavigationPropertyChanged;
+
+        _keepAlive = serviceProvider.GetRequiredService<KeepAliveService>();
+        _keepAlive.ServerAvailable += OnServerAvailable;
+        serviceProvider.GetRequiredService<IConnectionClient>().OnConnectionLost += OnConnectionLost;
 
         // Initialize Profile early so titlebar bindings never hit null
         Profile = new ProfileViewModel(serviceProvider);
@@ -345,9 +352,38 @@ public partial class ShellViewModel : ViewModelBase
         _logger.LogInformation("Offline mode set to: {IsOffline}", offline);
     }
 
+    /// <summary>
+    /// Every sign-in rebuilds the views below. The ones that listen to long-lived services (install queue, chat
+    /// client, packaging session, play/uninstall trackers) are detached first. Otherwise each old set keeps
+    /// reacting alongside the new one, and install-complete handling and chat notifications repeat once per sign-in.
+    /// </summary>
+    private void ReleasePreviousSession()
+    {
+        CancelBackgroundImport();
+        ChatUnreadCount = 0;
+
+        if (DownloadQueue is not null)
+        {
+            DownloadQueue.InstallCompleted -= OnInstallCompleted;
+            DownloadQueue.ToolInstallCompleted -= OnToolInstallCompleted;
+            DownloadQueue.Dispose();
+        }
+
+        Chat?.Dispose();
+        PackagingWizardViewModel?.Dispose();
+
+        if (SettingsViewModel is not null)
+            SettingsViewModel.SettingsSaved -= OnSettingsSaved;
+
+        foreach (var detail in LibraryGameDetails)
+            detail?.ActionBar.StopRunningCheck();
+    }
+
     public async Task InitializeAsync()
     {
         _logger.LogInformation("ShellViewModel initializing... (Offline: {IsOffline})", IsOfflineMode);
+
+        ReleasePreviousSession();
 
         DepotViewModel           = new DepotViewModel(_serviceProvider);
         DepotBrowseViewModel     = new DepotBrowseViewModel(_serviceProvider);
@@ -358,16 +394,11 @@ public partial class ShellViewModel : ViewModelBase
         _otherGameDetailViewModel = new GameDetailViewModel(_serviceProvider);
         DownloadQueue            = new DownloadQueueViewModel(_serviceProvider);
         SettingsViewModel        = new SettingsViewModel(_serviceProvider);
+        EditProfileViewModel     = new EditProfileViewModel(_serviceProvider, Profile);
         PackagingWizardViewModel = new PackagingWizardViewModel(_serviceProvider);
 
         SettingsViewModel.SettingsSaved += OnSettingsSaved;
 
-        var authenticationService = _serviceProvider.GetRequiredService<AuthenticationService>();
-
-        CanPackageGames =
-            PackagingWizardViewModel.Session.IsSupported &&
-            !IsOfflineMode &&
-            authenticationService.CanManageGames();
         // Profile is already created in the constructor; reuse it here
 
         Chat = new ChatWindowViewModel(_serviceProvider);
@@ -424,19 +455,7 @@ public partial class ShellViewModel : ViewModelBase
         DownloadQueue.ToolInstallCompleted += OnToolInstallCompleted;
         DownloadQueue.Initialize();
 
-        if (!IsOfflineMode)
-        {
-            try
-            {
-                using var scope = _serviceProvider.CreateScope();
-                var authenticationClient = scope.ServiceProvider.GetRequiredService<AuthenticationClient>();
-                AreUserLibrariesEnabled = await authenticationClient.GetEnableUserLibrariesAsync();
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError(ex, "Failed to fetch user library setting; defaulting to enabled");
-            }
-        }
+        await LoadServerSettingsAsync();
 
         await ImportAndLoadAsync();
         _ = Profile.LoadAsync(IsOfflineMode);
@@ -452,6 +471,35 @@ public partial class ShellViewModel : ViewModelBase
             ShowDepot();
 
         _logger.LogInformation("ShellViewModel initialization complete");
+    }
+
+    /// <summary>
+    /// What the server decides for this user: whether they may package games (also needs a connection) and whether
+    /// user libraries are on. Read at sign-in and again on coming back online, since a launcher started offline
+    /// never had them and the server may have changed them while it was away.
+    /// </summary>
+    private async Task LoadServerSettingsAsync()
+    {
+        var authenticationService = _serviceProvider.GetRequiredService<AuthenticationService>();
+
+        CanPackageGames =
+            PackagingWizardViewModel.Session.IsSupported &&
+            !IsOfflineMode &&
+            authenticationService.CanManageGames();
+
+        if (IsOfflineMode)
+            return;
+
+        try
+        {
+            using var scope = _serviceProvider.CreateScope();
+            var authenticationClient = scope.ServiceProvider.GetRequiredService<AuthenticationClient>();
+            AreUserLibrariesEnabled = await authenticationClient.GetEnableUserLibrariesAsync();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to fetch user library setting; keeping {Enabled}", AreUserLibrariesEnabled);
+        }
     }
 
     /// <summary>
@@ -519,8 +567,42 @@ public partial class ShellViewModel : ViewModelBase
         }
     }
 
-    private async Task ImportInBackgroundAsync()
+    /// <summary>
+    /// The running background import, cancelled when the user signs out so it doesn't keep reconciling the
+    /// library or queueing updates for an account that is no longer signed in.
+    /// </summary>
+    private CancellationTokenSource? _importCts;
+    private Task _importTask = Task.CompletedTask;
+
+    /// <summary>
+    /// Starts the background import, or hands back the one already running: going back online or a
+    /// refresh while it runs joins it instead of fetching and writing the same library twice at once.
+    /// Only sign-out, a new sign-in or going offline end a run early (<see cref="CancelBackgroundImport"/>).
+    /// </summary>
+    internal Task ImportInBackgroundAsync()
     {
+        if (_importCts is { IsCancellationRequested: false } && !_importTask.IsCompleted)
+            return _importTask;
+
+        CancelBackgroundImport();
+
+        var cts = new CancellationTokenSource();
+        _importCts = cts;
+
+        return _importTask = RunBackgroundImportAsync(cts);
+    }
+
+    private void CancelBackgroundImport()
+    {
+        var cts = Interlocked.Exchange(ref _importCts, null);
+
+        cts?.Cancel();
+    }
+
+    private async Task RunBackgroundImportAsync(CancellationTokenSource cts)
+    {
+        var cancellationToken = cts.Token;
+
         IsImportRunning = true;
 
         try
@@ -535,18 +617,28 @@ public partial class ShellViewModel : ViewModelBase
                 importService.OnImportStatusUpdate.EventRaised += OnImportStatusUpdated;
                 importService.OnImportComplete.EventRaised += OnImportCompleted;
 
-                await importService.ImportLibraryAsync();
+                await importService.ImportLibraryAsync(cancellationToken);
+
+                cancellationToken.ThrowIfCancellationRequested();
 
                 // Queue updates for installed games that take them now the library knows the latest versions
                 try
                 {
-                    await scope.ServiceProvider.GetRequiredService<AutoUpdateService>().CheckAllAsync();
+                    await scope.ServiceProvider.GetRequiredService<AutoUpdateService>().CheckAllAsync(cancellationToken);
+                }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                {
+                    throw;
                 }
                 catch (Exception ex)
                 {
                     _logger.LogError(ex, "Automatic update check failed");
                 }
-            });
+            }, cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            _logger.LogInformation("Background import cancelled");
         }
         catch (Exception ex)
         {
@@ -554,12 +646,17 @@ public partial class ShellViewModel : ViewModelBase
         }
         finally
         {
-            await Dispatcher.UIThread.InvokeAsync(() =>
+            var isCurrent = Interlocked.CompareExchange(ref _importCts, null, cts) == cts || _importCts == null;
+
+            if (isCurrent)
             {
-                ImportIndex = 0;
-                ImportTotal = 0;
-                IsImportRunning = false;
-            });
+                await Dispatcher.UIThread.InvokeAsync(() =>
+                {
+                    ImportIndex = 0;
+                    ImportTotal = 0;
+                    IsImportRunning = false;
+                });
+            }
         }
     }
 
@@ -609,14 +706,20 @@ public partial class ShellViewModel : ViewModelBase
     [RelayCommand]
     private async Task RefreshAsync()
     {
-        if (IsOfflineMode || IsSyncing) return;
+        if (IsOfflineMode) return;
         _ = ImportInBackgroundAsync();
     }
 
     [RelayCommand]
-    private async Task TryGoOnlineAsync()
+    private Task TryGoOnlineAsync() => GoOnlineAsync();
+
+    /// <summary>
+    /// Signs back in and reconnects. Returns false only when the server turned down the stored credentials,
+    /// so trying again later won't help.
+    /// </summary>
+    private async Task<bool> GoOnlineAsync()
     {
-        if (!IsOfflineMode) return;
+        if (!IsOfflineMode || IsCheckingConnection) return true;
 
         IsCheckingConnection = true;
 
@@ -632,21 +735,17 @@ public partial class ShellViewModel : ViewModelBase
 
                 if (connectionClient.IsConnected())
                 {
-                    IsOfflineMode = false;
-                    DepotViewModel.IsOfflineMode           = false;
-                    DepotBrowseViewModel.IsOfflineMode     = false;
-                    DepotGameDetailViewModel.IsOfflineMode = false;
-                    GamesListViewModel.IsOfflineMode       = false;
-                    LibraryViewModel.IsOfflineMode         = false;
-                    foreach (var detail in LibraryGameDetails)
-                        detail.IsOfflineMode = false;
-
-                    await ImportAndLoadAsync();
-                    return;
+                    await ShowAsOnlineAsync();
+                    return true;
                 }
             }
 
             _logger.LogWarning("Server still unreachable");
+        }
+        catch (AuthFailedException ex)
+        {
+            _logger.LogError(ex, "Failed to go online, the server refused the stored credentials");
+            return false;
         }
         catch (Exception ex)
         {
@@ -656,13 +755,98 @@ public partial class ShellViewModel : ViewModelBase
         {
             IsCheckingConnection = false;
         }
+
+        return true;
     }
 
+    /// <summary>
+    /// The hub dropped and SignalR gave up reconnecting. Show the launcher as offline straight away;
+    /// <see cref="KeepAliveService"/> pings until the server is back.
+    /// </summary>
+    private void OnConnectionLost(object? sender, EventArgs e) => Dispatcher.UIThread.Post(() =>
+    {
+        // Before InitializeAsync there are no views to switch yet.
+        if (IsOfflineMode || LibraryViewModel is null)
+            return;
+
+        _logger.LogWarning("Lost the connection to the server, switching to offline mode until it is back");
+
+        ShowAsOffline();
+    });
+
+    /// <summary>
+    /// The launcher started offline because the server couldn't be reached. Watch for it the same way as after
+    /// a lost connection, so the launcher signs in once the server is up. Not used for "Go offline", which is a choice.
+    /// </summary>
+    public void WaitForServer()
+    {
+        if (IsOfflineMode)
+            _keepAlive.StartWaiting();
+    }
+
+    private void OnServerAvailable(object? sender, EventArgs e) => Dispatcher.UIThread.Post(async () =>
+    {
+        var worthRetrying = await GoOnlineAsync();
+
+        // The server answered a ping but the sign-in or hub didn't come up: keep waiting, unless our
+        // credentials were refused.
+        if (worthRetrying && IsOfflineMode && LibraryViewModel is not null)
+            _keepAlive.StartWaiting();
+    });
+
     [RelayCommand]
-    private void GoOffline()
+    private async Task GoOfflineAsync()
     {
         if (IsOfflineMode)
             return;
+
+        ShowAsOffline();
+
+        try
+        {
+            using var scope = _serviceProvider.CreateScope();
+
+            await scope.ServiceProvider.GetRequiredService<IConnectionClient>().EnableOfflineModeAsync();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Could not disconnect from the server while going offline");
+        }
+    }
+
+    /// <summary>
+    /// Signed back in and connected: switches the views back and loads everything sign-in loads from the server
+    /// that an offline start skipped, or that went stale while offline.
+    /// </summary>
+    internal async Task ShowAsOnlineAsync()
+    {
+        IsOfflineMode = false;
+        DepotViewModel.IsOfflineMode           = false;
+        DepotBrowseViewModel.IsOfflineMode     = false;
+        DepotGameDetailViewModel.IsOfflineMode = false;
+        GamesListViewModel.IsOfflineMode       = false;
+        LibraryViewModel.IsOfflineMode         = false;
+        foreach (var detail in LibraryGameDetails)
+            detail.IsOfflineMode = false;
+
+        await LoadServerSettingsAsync();
+
+        // User libraries were turned off while away: the library page is no longer offered
+        if (!AreUserLibrariesEnabled && ReferenceEquals(_navigationService.CurrentView, LibraryViewModel))
+            ShowDepot();
+
+        _ = Chat.LoadThreadsAsync(force: true);
+        _ = Profile.LoadAsync(isOffline: false);
+        _ = InstallRequiredPluginsAsync();
+
+        await ImportAndLoadAsync();
+    }
+
+    private void ShowAsOffline()
+    {
+        CancelBackgroundImport();
+
+        CanPackageGames = false;
 
         IsOfflineMode = true;
         DepotViewModel.IsOfflineMode           = true;
@@ -677,12 +861,19 @@ public partial class ShellViewModel : ViewModelBase
     [RelayCommand]
     private async Task LogoutAsync()
     {
+        // Stop the import first: it reconciles the library against the signed-in user and queues updates
+        CancelBackgroundImport();
+
         using var scope = _serviceProvider.CreateScope();
-        
+
         var authService = scope.ServiceProvider.GetRequiredService<AuthenticationService>();
-        
+
         await authService.Logout();
-        
+
+        ChatUnreadCount = 0;
+        CanPackageGames = false;
+        IsOfflineMode = false;
+
         LogoutRequested?.Invoke(this, EventArgs.Empty);
     }
 
@@ -875,45 +1066,55 @@ public partial class ShellViewModel : ViewModelBase
         _navigationService.NavigateTo(DepotBrowseViewModel);
     }
 
-    private async void OnLibraryChanged(object? sender, EventArgs e)
-    {
-        await LibraryViewModel.LoadGamesAsync();
-        await GamesListViewModel.LoadGamesAsync();
-        await DepotViewModel.LoadAsync();
-        
-        // Re-initialize the browse view with fresh data so "in library" badges update
-        if (_navigationService.CurrentView == DepotBrowseViewModel)
-            DepotBrowseViewModel.Reload(GamesListViewModel.GetAllGames());
-    }
+
+    private async void OnLibraryChanged(object? sender, EventArgs e) => await ReloadGameListsAsync();
 
     private void OnInstallRequested(object? sender, EventArgs e) => DownloadQueue.Show();
 
     private async void OnInstallCompleted(object? sender, Guid gameId)
     {
-        await LibraryViewModel.LoadGamesAsync();
-        await GamesListViewModel.LoadGamesAsync();
-        await DepotViewModel.LoadAsync();
-
-        // Re-initialize the browse view with fresh data so install status updates
-        if (_navigationService.CurrentView == DepotBrowseViewModel)
-            DepotBrowseViewModel.Reload(GamesListViewModel.GetAllGames());
-
-        if (DepotGameDetailViewModel.Id == gameId)
-            await DepotGameDetailViewModel.RefreshInstallStatusAsync();
-
-        foreach (var detail in LibraryGameDetails)
-            if (detail.Id == gameId)
-                await detail.RefreshInstallStatusAsync();
+        await ReloadGameListsAsync();
+        await RefreshInstallStatusAsync(gameId);
     }
-    
-    private async void OnToolInstallCompleted(object? sender, Guid gameId)
+
+    private async void OnToolInstallCompleted(object? sender, Guid gameId) => await RefreshInstallStatusAsync(gameId);
+
+    private async Task ReloadGameListsAsync()
+    {
+        await TryAsync(LibraryViewModel.LoadGamesAsync, "Could not reload the library");
+        await TryAsync(GamesListViewModel.LoadGamesAsync, "Could not reload the games list");
+        await TryAsync(DepotViewModel.LoadAsync, "Could not reload the depot");
+
+        // Re-initialize the browse view with fresh data so "in library" badges and install status update
+        await TryAsync(() =>
+        {
+            if (_navigationService.CurrentView == DepotBrowseViewModel)
+                DepotBrowseViewModel.Reload(GamesListViewModel.GetAllGames());
+
+            return Task.CompletedTask;
+        }, "Could not reload the depot browser");
+    }
+
+    private async Task RefreshInstallStatusAsync(Guid gameId)
     {
         if (DepotGameDetailViewModel.Id == gameId)
-            await DepotGameDetailViewModel.RefreshInstallStatusAsync();
+            await TryAsync(DepotGameDetailViewModel.RefreshInstallStatusAsync, "Could not refresh the depot game page");
 
         foreach (var detail in LibraryGameDetails)
-            if (detail.Id == gameId)
-                await detail.RefreshInstallStatusAsync();
+            if (detail?.Id == gameId)
+                await TryAsync(detail.RefreshInstallStatusAsync, "Could not refresh the library game page");
+    }
+
+    private async Task TryAsync(Func<Task> step, string failure)
+    {
+        try
+        {
+            await step();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, failure);
+        }
     }
 
     [RelayCommand]
@@ -922,6 +1123,21 @@ public partial class ShellViewModel : ViewModelBase
         SettingsViewModel.Load();
 
         _navigationService.NavigateTo(SettingsViewModel);
+    }
+
+    /// <summary>Alias and avatar live on the server, so this is offered only while online.</summary>
+    [RelayCommand]
+    private async Task ShowEditProfileAsync()
+    {
+        if (IsOfflineMode)
+            return;
+
+        // Shown straight away; the server's say on what may change fills in as it arrives
+        var load = EditProfileViewModel.LoadAsync();
+
+        await Views.EditProfileOverlay.ShowAsync(EditProfileViewModel);
+
+        await load;
     }
 
     [RelayCommand]

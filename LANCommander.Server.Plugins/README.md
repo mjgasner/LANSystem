@@ -15,13 +15,17 @@ Use the version of the server the plugin targets.
 | Type | Use |
 | --- | --- |
 | `IServerRouteAssemblyExtension` | Registers the assembly holding the plugin's `@page` components |
-| `IServerNavigationExtension` | Adds an entry to the server's navigation |
+| `IServerNavigationExtension`, `ServerNavigationLink` | Adds an entry to the server's navigation; register one per entry, as many as needed |
+| `IServerNavigationGroupExtension`, `ServerNavigationGroup` | Adds an expandable group, like Dashboards or Settings, that entries and nested groups are placed in by naming its id as their section |
 | `ServerNavigationSection`, `ServerNavigationAnchor` | Where in the navigation an entry is placed |
+| `IServerDockExtension`, `ServerDockPosition` | Docks a bar, e.g. an alert banner or a status bar, along the top or bottom of the server's interface, kept alive across navigation |
 | `IPluginSettingsExtension` | Links the plugin's settings page from its row on Settings → Plugins, instead of the navigation |
 | `PluginAccessAttribute`, `PluginAccessPolicy` | Who may open a plugin page or see its entry |
 | `IServerEndpointExtension` | Adds HTTP endpoints under `/api/Plugins/{RoutePrefix}` |
 | `IMediaGrabberExtension`, `MediaGrabberItem` | Adds a source to the server's media search |
+| `IPageEmbedExtension`, `PageEmbed`, `PageEmbedChoice` | Adds an embed (shortcode) such as `{{leaderboard:<id>}}` to the server's pages, shown as one of the plugin's components and listed in the page editor's Insert menu |
 | `IPackageImporter` | Imports an LCX package through the server's import pipeline. Provided by the server |
+| `IImportSourceExtension`, `ImportSourceContext` | Adds a place to import games, redistributables, servers or tools from to the import dialog's switcher, beside Upload and Local File, shown as one of the plugin's components |
 | `IPackageExporter`, `PackageContents` | Describes and writes LCX packages of games, redistributables, servers and tools through the server's export pipeline. Provided by the server |
 | `IServerEngineExtension`, `IServerEngineTerminal` | Runs game servers somewhere other than as a local process, e.g. in containers, with editor pages, Monitor consoles (logs, terminals) and server files of its own |
 | `IServerSectionExtension`, `ServerSection` | Adds pages, and a summary at the top of the General page, to any game server added on the server, whatever runs it |

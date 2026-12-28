@@ -22,8 +22,18 @@
     <Using Include="Xunit" />
   </ItemGroup>
 
+  <!-- Release notes embedded the way the launcher and server embed theirs -->
+  <ItemGroup>
+    <EmbeddedResource Include="Updating\ReleaseNotes\*.md" LogicalName="ReleaseNotes/%(Filename)%(Extension)" />
+  </ItemGroup>
+
   <ItemGroup>
     <ProjectReference Include="..\LANCommander.SDK\LANCommander.SDK.csproj" />
+  </ItemGroup>
+
+  <!-- Hosts a throwaway SignalR hub to test how the RPC client handles a dropped connection -->
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
   </ItemGroup>
 
 </Project>

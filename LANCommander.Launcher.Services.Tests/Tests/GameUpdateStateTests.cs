@@ -35,6 +35,44 @@ public class GameUpdateStateTests
     }
 
     [Fact]
+    public void InstallOnOfferedVersionIsUpToDateWhenLabelsDiffer()
+    {
+        // The install recorded its archive's label; the offered version is labelled differently
+        var versionId = Guid.NewGuid();
+        var game = GameFactory.Make("Game", installed: true);
+        game.InstalledVersion = "1.1-build";
+        game.InstalledVersionId = versionId;
+        game.LatestVersion = "1.1";
+        game.LatestVersionId = versionId;
+
+        game.IsUpdateAvailable().ShouldBeFalse();
+        game.AsListItem().State.ShouldNotBe(ListItemState.UpdateAvailable);
+    }
+
+    [Fact]
+    public void InstallOnOlderVersionHasUpdateWhenLabelsMatch()
+    {
+        var game = GameFactory.Make("Game", installed: true);
+        game.InstalledVersion = "1.0";
+        game.InstalledVersionId = Guid.NewGuid();
+        game.LatestVersion = "1.0";
+        game.LatestVersionId = Guid.NewGuid();
+
+        game.IsUpdateAvailable().ShouldBeTrue();
+    }
+
+    [Fact]
+    public void LabelsDecideWhenOfferedVersionIdIsUnknown()
+    {
+        var game = GameFactory.Make("Game", installed: true);
+        game.InstalledVersion = "1.0";
+        game.InstalledVersionId = Guid.NewGuid();
+        game.LatestVersion = "1.0";
+
+        game.IsUpdateAvailable().ShouldBeFalse();
+    }
+
+    [Fact]
     public void NewGamesTakeUpdatesByDefault()
     {
         GameFactory.Make("Game").AutoUpdate.ShouldBeTrue();
@@ -66,5 +104,112 @@ public class GameUpdateStateTests
         game.InstalledVersion = "1.0";
 
         InstallService.ResolveInstalledVersion([older, newer], game).ShouldBe(newer);
+    }
+
+    [Fact]
+    public void RedistributableUpdateTheServerFoundIsAvailableForAnInstallOnTheLatestVersion()
+    {
+        var game = OnLatestVersion();
+        GameUpdates.SetCheckResult(game.Id, true);
+
+        try
+        {
+            game.IsUpdateAvailable().ShouldBeFalse();
+            GameUpdates.IsAvailable(game).ShouldBeTrue();
+            game.AsListItem().State.ShouldBe(ListItemState.UpdateAvailable);
+        }
+        finally
+        {
+            GameUpdates.Forget(game.Id);
+        }
+
+        GameUpdates.IsAvailable(game).ShouldBeFalse();
+        game.AsListItem().State.ShouldNotBe(ListItemState.UpdateAvailable);
+    }
+
+    [Fact]
+    public void RedistributableUpdateIsNotOfferedToAFrozenOrUninstalledGame()
+    {
+        var frozen = OnLatestVersion();
+        frozen.AutoUpdate = false;
+        var uninstalled = OnLatestVersion();
+        uninstalled.Installed = false;
+
+        GameUpdates.SetCheckResult(frozen.Id, true);
+        GameUpdates.SetCheckResult(uninstalled.Id, true);
+
+        try
+        {
+            GameUpdates.IsAvailable(frozen).ShouldBeFalse();
+            GameUpdates.IsAvailable(uninstalled).ShouldBeFalse();
+        }
+        finally
+        {
+            GameUpdates.Forget(frozen.Id);
+            GameUpdates.Forget(uninstalled.Id);
+        }
+    }
+
+    [Fact]
+    public void TheServerSayingThereIsNoUpdateOutweighsARecordThatThinksItIsBehind()
+    {
+        // Fresh off an install: no latest version id yet, so the record compares labels, which differ
+        var game = GameFactory.Make("Game", installed: true);
+        game.InstalledVersion = "1.0";
+        game.InstalledVersionId = Guid.NewGuid();
+        game.LatestVersion = "1.0 (Patched)";
+
+        GameUpdates.IsAvailable(game).ShouldBeTrue();
+
+        GameUpdates.SetCheckResult(game.Id, false);
+
+        try
+        {
+            GameUpdates.IsAvailable(game).ShouldBeFalse();
+            game.AsListItem().State.ShouldNotBe(ListItemState.UpdateAvailable);
+        }
+        finally
+        {
+            GameUpdates.Forget(game.Id);
+        }
+
+        // Until it's asked again, the record speaks for itself
+        GameUpdates.IsAvailable(game).ShouldBeTrue();
+    }
+
+    [Fact]
+    public void ChangesAreAnnounced()
+    {
+        var game = OnLatestVersion();
+        var announced = new List<Guid>();
+        Action<Guid> listen = announced.Add;
+        GameUpdates.Changed += listen;
+
+        try
+        {
+            GameUpdates.SetCheckResult(game.Id, true);
+            GameUpdates.Forget(game.Id);
+
+            // Nothing to forget
+            GameUpdates.Forget(game.Id);
+        }
+        finally
+        {
+            GameUpdates.Changed -= listen;
+        }
+
+        announced.Where(id => id == game.Id).Count().ShouldBe(2);
+    }
+
+    private static LANCommander.Launcher.Data.Models.Game OnLatestVersion()
+    {
+        var versionId = Guid.NewGuid();
+        var game = GameFactory.Make("Game", installed: true);
+        game.InstalledVersion = "1.0";
+        game.InstalledVersionId = versionId;
+        game.LatestVersion = "1.0";
+        game.LatestVersionId = versionId;
+
+        return game;
     }
 }

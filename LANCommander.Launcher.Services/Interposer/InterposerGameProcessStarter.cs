@@ -128,12 +128,21 @@ public sealed class InterposerGameProcessStarter(
                 deployment,
                 session != null ? $", joining relay network {session.Network} at {session.Server}:{session.Port}" : string.Empty);
 
-            // The rest of the launcher follows the game's relay through this until the game exits
-            var registration = sessions.Register(context.GameId, interposer, joinsRelay: session != null,
-                renewRelay: session == null ? null : token => GetRelaySessionAsync(context, options, settingsProvider.CurrentValue, token));
-
             // The injector starts the game as a process of its own, whose events go to a pipe named for
-            // that process rather than the one this service hosts
+            // that process rather than the one this service hosts. Its relay still runs from the config, but the
+            // launcher would never hear how it went (it showed Connecting for good) and its controls would go
+            // to the wrong pipe, so it isn't shown at all.
+            var observable = deployment != InterposerDeployment.Injector;
+
+            // The rest of the launcher follows the game's relay through this until the game exits
+            var registration = !observable
+                ? null
+                : sessions.Register(context.GameId, interposer, joinsRelay: session != null,
+                    renewRelay: session == null ? null : token => GetRelaySessionAsync(context, options, settingsProvider.CurrentValue, token));
+
+            if (!observable && session != null)
+                logger.LogInformation("Game {GameId} joins the relay through the injector; the launcher can't follow or control it", context.GameId);
+
             var presence = deployment == InterposerDeployment.Injector
                 ? null
                 : presenceForwarder.Track(context.GameId, context.Manifest?.Title, interposer);
@@ -171,7 +180,7 @@ public sealed class InterposerGameProcessStarter(
 
     /// <summary>
     /// A relay session for the game, when it should join one: the player's choice for the game wins;
-    /// otherwise games with a LAN mode the relay can carry join it, unless the relay is turned off.
+    /// otherwise games with a LAN mode the relay can carry join it, when the relay is turned on in Settings.
     /// </summary>
     private async Task<RelayOptions?> GetRelaySessionAsync(
         GameProcessStartContext context, InterposerOptions options, SDK.Models.Settings settings, CancellationToken cancellationToken)
@@ -267,11 +276,11 @@ public sealed class InterposerGameProcessStarter(
     /// What has to last as long as the game: its session's registration and presence first, then the
     /// service they read from.
     /// </summary>
-    private sealed class GameLifetime(IDisposable registration, IDisposable? presence, IDisposable? connections, IDisposable? matches, InterposerService interposer) : IDisposable
+    private sealed class GameLifetime(IDisposable? registration, IDisposable? presence, IDisposable? connections, IDisposable? matches, InterposerService interposer) : IDisposable
     {
         public void Dispose()
         {
-            registration.Dispose();
+            registration?.Dispose();
             presence?.Dispose();
             connections?.Dispose();
             matches?.Dispose();

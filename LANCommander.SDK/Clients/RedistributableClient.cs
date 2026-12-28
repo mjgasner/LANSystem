@@ -259,7 +259,7 @@ namespace LANCommander.SDK.Services
                         });
                     });
 
-                    await using var reader = await ReaderFactory.OpenAsyncReader(stream, new ReaderOptions { Progress = progress, RewindableBufferSize = ArchiveRewindableBufferSize }, cancellationToken);
+                    await using var reader = await ReaderFactory.OpenAsyncReader(stream, new ReaderOptions { ArchiveEncoding = LANCommander.SDK.Utilities.ZipEntryNameEncoding.CreateArchiveEncoding(), Progress = progress, RewindableBufferSize = ArchiveRewindableBufferSize }, cancellationToken);
                     await reader.WriteAllToDirectoryAsync(destination, new ExtractionOptions()
                     {
                         ExtractFullPath = true,
@@ -288,18 +288,48 @@ namespace LANCommander.SDK.Services
         {
             logger?.LogTrace("Refreshing manifest and scripts for redistributable {RedistributableId} in {InstallDirectory}", redistributable.Id, installDirectory);
 
-            var manifest = await GetManifestAsync(redistributable.Id);
+            await RefreshAsync(installDirectory, redistributable.Id, keepInstalledVersion: false);
+        }
+
+        /// <summary>
+        /// Refreshes an installed redistributable's config (option schema, scripts) from the server without
+        /// touching its files. The installed version recorded in its manifest is kept, since no update archive
+        /// was applied: writing the server's version would hide an update the install still needs.
+        /// </summary>
+        public async Task RefreshConfigAsync(string installDirectory, Guid redistributableId)
+        {
+            logger?.LogTrace("Refreshing config for redistributable {RedistributableId} in {InstallDirectory}", redistributableId, installDirectory);
+
+            await RefreshAsync(installDirectory, redistributableId, keepInstalledVersion: true);
+        }
+
+        private async Task RefreshAsync(string installDirectory, Guid redistributableId, bool keepInstalledVersion)
+        {
+            // Fetch both before writing, so a failed request leaves the install's config as it was
+            var manifest = await GetManifestAsync(redistributableId);
+            var scripts = (await GetScriptsAsync(redistributableId))?.Where(s => s != null).ToList() ?? [];
+
+            if (manifest == null)
+                return;
+
+            if (keepInstalledVersion)
+            {
+                var existing = await ManifestHelper.ReadAsync<SDK.Models.Manifest.Redistributable>(installDirectory, redistributableId);
+
+                if (!string.IsNullOrWhiteSpace(existing?.Version))
+                    manifest.Version = existing.Version;
+            }
+
             await ManifestHelper.WriteAsync(manifest, installDirectory);
 
-            var scripts = await GetScriptsAsync(redistributable.Id);
+            var game = new Game { InstallDirectory = installDirectory };
+            var redistributable = new Redistributable { Id = redistributableId };
 
-            if (scripts != null && scripts.Any())
-            {
-                var game = new Game { InstallDirectory = installDirectory };
+            foreach (var script in scripts)
+                await ScriptHelper.SaveScriptAsync(game, redistributable, script);
 
-                foreach (var script in scripts)
-                    await ScriptHelper.SaveScriptAsync(game, redistributable, script);
-            }
+            ScriptHelper.RemoveScriptsExcept(installDirectory, redistributableId,
+                scripts.Where(s => !string.IsNullOrWhiteSpace(s.Contents)).Select(s => s.Type));
         }
 
         private async Task RunPostInstallScripts(Game game, Redistributable redistributable)
@@ -372,7 +402,7 @@ namespace LANCommander.SDK.Services
                         });
                     });
 
-                    await using var reader = await ReaderFactory.OpenAsyncReader(redistributableStream, new ReaderOptions { Progress = progress, RewindableBufferSize = ArchiveRewindableBufferSize }, cancellationToken);
+                    await using var reader = await ReaderFactory.OpenAsyncReader(redistributableStream, new ReaderOptions { ArchiveEncoding = LANCommander.SDK.Utilities.ZipEntryNameEncoding.CreateArchiveEncoding(), Progress = progress, RewindableBufferSize = ArchiveRewindableBufferSize }, cancellationToken);
                     await reader.WriteAllToDirectoryAsync(destination, new ExtractionOptions()
                     {
                         ExtractFullPath = true,

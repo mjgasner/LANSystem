@@ -44,10 +44,29 @@ public class ChatHubClient : IChatClient, IChatHubClient, IDisposable
         _connectionClient.OnDisconnect -= _onDisconnect;
     }
 
+    /// <summary>Connect and disconnect one at a time, so a second caller never builds a connection beside the first.</summary>
+    private readonly System.Threading.SemaphoreSlim _lifecycle = new(1, 1);
+
     private async Task EnsureConnectedAsync()
     {
-        if (_connection?.State == HubConnectionState.Connected)
+        await _lifecycle.WaitAsync();
+
+        try
+        {
+            await EnsureConnectedCoreAsync();
+        }
+        finally
+        {
+            _lifecycle.Release();
+        }
+    }
+
+    private async Task EnsureConnectedCoreAsync()
+    {
+        if (_connection is { State: not HubConnectionState.Disconnected })
             return;
+
+        await ReleaseConnectionAsync();
 
         var serverAddress = _connectionClient.GetServerAddress();
         if (serverAddress == null)
@@ -58,7 +77,7 @@ public class ChatHubClient : IChatClient, IChatHubClient, IDisposable
             _connection = new HubConnectionBuilder()
                 .WithUrl(serverAddress.Join("hubs/chat"), options =>
                 {
-                    options.AccessTokenProvider = () => Task.FromResult(_tokenProvider.GetToken().AccessToken);
+                    options.AccessTokenProvider = () => Task.FromResult(_tokenProvider.GetToken()?.AccessToken);
                 })
                 .WithAutomaticReconnect()
                 .Build();
@@ -75,6 +94,20 @@ public class ChatHubClient : IChatClient, IChatHubClient, IDisposable
     }
 
     private async Task DisconnectAsync()
+    {
+        await _lifecycle.WaitAsync();
+
+        try
+        {
+            await ReleaseConnectionAsync();
+        }
+        finally
+        {
+            _lifecycle.Release();
+        }
+    }
+
+    private async Task ReleaseConnectionAsync()
     {
         if (_connection != null)
         {
@@ -117,16 +150,36 @@ public class ChatHubClient : IChatClient, IChatHubClient, IDisposable
         return threadId;
     }
 
+    public async Task HideThreadAsync(Guid threadId)
+    {
+        await EnsureConnectedAsync();
+
+        if (_hub == null)
+            throw new InvalidOperationException("Chat hub is not connected");
+
+        await _hub.HideThreadAsync(threadId);
+
+        // Should a message bring it back, the server announces it again as an added thread
+        _threads.Remove(threadId);
+    }
+
     public event Action<ChatThread>? ThreadAdded;
 
     public async Task AddedToThreadAsync(ChatThread thread)
     {
-        var isNew = !_threads.ContainsKey(thread.Id);
+        // A thread already known (reopened from elsewhere, say) keeps its instance: that's the one
+        // the UI hooked its message and typing handlers to, and a replacement would have none
+        if (_threads.TryGetValue(thread.Id, out var existing))
+        {
+            existing.Participants.Clear();
+            existing.Participants.AddRange(thread.Participants);
+
+            return;
+        }
 
         _threads[thread.Id] = thread;
 
-        if (isNew)
-            ThreadAdded?.Invoke(thread);
+        ThreadAdded?.Invoke(thread);
     }
 
     public async Task<IEnumerable<ChatThread>> GetThreadsAsync()
@@ -203,6 +256,18 @@ public class ChatHubClient : IChatClient, IChatHubClient, IDisposable
 
         if (_threads.TryGetValue(threadId, out var thread))
             await _hub.SendMessageAsync(thread.Id, message);
+    }
+
+    public async Task SendTypingAsync(Guid threadId, bool isTyping)
+    {
+        // Only worth saying over a live connection: a typing hint that arrives late is wrong
+        if (_hub == null || _connection?.State != HubConnectionState.Connected)
+            return;
+
+        if (isTyping)
+            await _hub.StartTypingAsync(threadId);
+        else
+            await _hub.StopTypingAsync(threadId);
     }
 
     public async Task UpdatedReadStatus(Guid threadId)

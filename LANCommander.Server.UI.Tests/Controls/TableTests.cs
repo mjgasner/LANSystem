@@ -284,6 +284,68 @@ public class TableTests : ControlsTestContext
         Assert.Empty(host.FindAll(".lc-alert"));
     }
 
+    /// <summary>A provider that answers at once until <c>pending</c> returns a source, then answers from that.</summary>
+    private static Func<TableQuery, Task<TableResult<Row>>> HeldProvider(Func<TaskCompletionSource<TableResult<Row>>?> pending) =>
+        _ => pending()?.Task ?? Task.FromResult(new TableResult<Row>(Rows, Rows.Length));
+
+    [Fact]
+    public async Task Reload_ShowsTheLoadingIndicator()
+    {
+        TaskCompletionSource<TableResult<Row>>? pending = null;
+
+        var host = Render<Host>(p => p.Add(x => x.Provider, HeldProvider(() => pending)));
+        host.WaitForAssertion(() => Assert.Equal(3, Titles(host).Count));
+
+        pending = new();
+        var reload = host.InvokeAsync(() => host.Instance.Table!.ReloadAsync());
+
+        host.WaitForAssertion(() => Assert.NotEmpty(host.FindAll(".rz-datatable-loading")));
+
+        pending.SetResult(new TableResult<Row>(Rows, Rows.Length));
+        await reload;
+
+        host.WaitForAssertion(() => Assert.Empty(host.FindAll(".rz-datatable-loading")));
+    }
+
+    [Fact]
+    public async Task Refresh_KeepsRowsWithoutTheLoadingIndicator()
+    {
+        TaskCompletionSource<TableResult<Row>>? pending = null;
+
+        var host = Render<Host>(p => p.Add(x => x.Provider, HeldProvider(() => pending)));
+        host.WaitForAssertion(() => Assert.Equal(3, Titles(host).Count));
+
+        pending = new();
+        var refresh = host.InvokeAsync(() => host.Instance.Table!.RefreshAsync());
+
+        host.Render();
+        Assert.Empty(host.FindAll(".rz-datatable-loading"));
+        Assert.Equal(3, Titles(host).Count);
+
+        pending.SetResult(new TableResult<Row>(Rows.Take(1).ToList(), 1));
+        await refresh;
+
+        host.WaitForAssertion(() => Assert.Equal(["Neon Drift"], Titles(host)));
+        Assert.Empty(host.FindAll(".rz-datatable-loading"));
+    }
+
+    [Fact]
+    public async Task RefreshFailure_KeepsRowsUnderTheError()
+    {
+        TaskCompletionSource<TableResult<Row>>? pending = null;
+
+        var host = Render<Host>(p => p.Add(x => x.Provider, HeldProvider(() => pending)));
+        host.WaitForAssertion(() => Assert.Equal(3, Titles(host).Count));
+
+        pending = new();
+        pending.SetException(new InvalidOperationException("Database offline"));
+
+        await host.InvokeAsync(() => host.Instance.Table!.RefreshAsync());
+
+        host.WaitForAssertion(() => Assert.Contains("Database offline", host.Find(".lc-alert").TextContent));
+        Assert.Equal(3, Titles(host).Count);
+    }
+
     [Fact]
     public void Empty_ShowsEmptyState()
     {
@@ -409,4 +471,47 @@ public class TableTests : ControlsTestContext
 
         host.WaitForAssertion(() => Assert.Empty(host.FindAll("tbody tr[data-lc-child]")));
     }
+
+    [Fact]
+    public void Expanding_KeepsTheProvidersOrder()
+    {
+        // In the database's order: SQLite compares ordinally, so "BZFlag" comes before "Baba Is You",
+        // where .NET's string order would put it last
+        var page = new List<Row>
+        {
+            new(Guid.NewGuid(), "BZFlag", 8),
+            new(Guid.NewGuid(), "Baba Is You", 1),
+            new(Guid.NewGuid(), "Battlefield 1942", 64),
+            new(Guid.NewGuid(), "Blood", 8),
+        };
+        IReadOnlyList<Row> addons =
+        [
+            new(Guid.NewGuid(), "Battlefield 1942: The Road to Rome", 64),
+            new(Guid.NewGuid(), "Battlefield 1942: Secret Weapons of WWII", 64),
+        ];
+
+        var host = Render<Host>(p => p
+            .Add(x => x.Provider, _ => Task.FromResult(new TableResult<Row>(page, page.Count)
+            {
+                Children = new Dictionary<Row, IReadOnlyList<Row>> { [page[2]] = addons },
+            }))
+            .Add(x => x.TitleExpander, true)
+            .Add(x => x.GroupByInitial, true));
+
+        host.WaitForAssertion(() => Assert.Equal(["BZFlag", "Baba Is You", "Battlefield 1942", "Blood"], ShownTitles(host)));
+
+        host.WaitForElement(".lc-table-expander").Click();
+
+        host.WaitForAssertion(() => Assert.Equal(
+            ["BZFlag", "Baba Is You", "Battlefield 1942", "Battlefield 1942: The Road to Rome", "Battlefield 1942: Secret Weapons of WWII", "Blood"],
+            ShownTitles(host)));
+
+        host.Find(".lc-table-expander").Click();
+
+        host.WaitForAssertion(() => Assert.Equal(["BZFlag", "Baba Is You", "Battlefield 1942", "Blood"], ShownTitles(host)));
+    }
+
+    /// <summary>The title cells' text without the expander's summary.</summary>
+    private static List<string> ShownTitles(IRenderedComponent<Host> host) =>
+        host.FindAll("tbody tr.rz-data-row td:first-child").Select(td => (td.QuerySelector(".lc-table-expandable-content") ?? td).TextContent.Trim()).ToList();
 }

@@ -59,6 +59,8 @@ public partial class LoginViewModel : ViewModelBase
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ShowPrimaryButtons))]
+    [NotifyPropertyChangedFor(nameof(ShowProviderButtons))]
+    [NotifyPropertyChangedFor(nameof(ShowProviderSeparator))]
     private bool _isLoading;
 
     [ObservableProperty]
@@ -93,10 +95,9 @@ public partial class LoginViewModel : ViewModelBase
 
     public bool ShowRegisterToggle => AllowRegistration && !AutoRedirectToProvider && AllowPassword;
 
-    // Hide provider buttons only in the case the launcher auto-redirects (auto-redirect on + exactly one provider).
-    public bool ShowProviderButtons => AutoRedirectToProvider
+    public bool ShowProviderButtons => !IsLoading && (AutoRedirectToProvider
         ? AuthenticationProviders.Count > 1
-        : AuthenticationProviders.Count >= 1;
+        : AuthenticationProviders.Count >= 1);
 
     // The "or" separator only makes sense when both credential fields and provider buttons are shown.
     public bool ShowProviderSeparator => !AutoRedirectToProvider && AllowPassword && ShowProviderButtons;
@@ -122,6 +123,23 @@ public partial class LoginViewModel : ViewModelBase
         };
 
         ServerAddress = _connectionClient.GetServerAddress()?.ToString() ?? "Not connected";
+    }
+
+    /// <summary>
+    /// Clears what the last sign-in left on the form (password, "Login successful!", register mode, offline flag) so
+    /// the screen reads fresh after a sign-out or an expired session. The username is kept for convenience.
+    /// </summary>
+    public void ResetForSignIn(string? statusMessage = null, bool isError = false)
+    {
+        CancelProviderSignIn();
+
+        Password = string.Empty;
+        PasswordConfirmation = string.Empty;
+        IsRegistering = false;
+        IsServerOffline = false;
+        ServerAddress = _connectionClient.GetServerAddress()?.ToString() ?? string.Empty;
+        StatusMessage = statusMessage ?? string.Empty;
+        HasError = isError;
     }
 
     public async Task LoadAuthenticationProvidersAsync()
@@ -324,6 +342,11 @@ public partial class LoginViewModel : ViewModelBase
             return;
         }
 
+        CancelProviderSignIn();
+
+        var attempt = new CancellationTokenSource();
+        _providerSignIn = attempt;
+
         IsLoading = true;
         HasError = false;
         StatusMessage = $"Signing in with {provider.Name}...";
@@ -343,7 +366,9 @@ public partial class LoginViewModel : ViewModelBase
 
             OpenBrowser(loginUrl);
 
-            var token = await PollForTokenAsync(requestId, TimeSpan.FromMinutes(5));
+            var token = await PollForTokenAsync(requestId, ProviderSignInTimeout, attempt.Token);
+
+            attempt.Token.ThrowIfCancellationRequested();
 
             if (token != null)
             {
@@ -353,9 +378,13 @@ public partial class LoginViewModel : ViewModelBase
             }
             else
             {
-                StatusMessage = "Login timed out or was cancelled.";
+                StatusMessage = $"Signing in with {provider.Name} timed out. Please try again.";
                 HasError = true;
             }
+        }
+        catch (OperationCanceledException) when (attempt.IsCancellationRequested)
+        {
+            // Changed server, signed out, or started another sign-in: whoever cancelled owns the screen now
         }
         catch (Exception ex)
         {
@@ -364,38 +393,65 @@ public partial class LoginViewModel : ViewModelBase
         }
         finally
         {
-            IsLoading = false;
+            if (ReferenceEquals(_providerSignIn, attempt))
+            {
+                _providerSignIn = null;
+                IsLoading = false;
+            }
+
+            attempt.Dispose();
         }
     }
 
-    private CancellationTokenSource? _pollCts;
+    internal TimeSpan ProviderSignInTimeout { get; set; } = TimeSpan.FromMinutes(5);
+    internal TimeSpan ProviderPollInterval { get; set; } = TimeSpan.FromSeconds(2);
 
-    private async Task<LANCommander.SDK.Models.AuthToken?> PollForTokenAsync(string requestId, TimeSpan timeout)
+    /// <summary>The provider sign-in waiting for the browser, if any. Only touched on the UI thread.</summary>
+    private CancellationTokenSource? _providerSignIn;
+
+    /// <summary>
+    /// Stops waiting for a provider sign-in, quietly: the user moved on (changed server, signed out, the session
+    /// screen was reset), so there's nothing to report.
+    /// </summary>
+    public void CancelProviderSignIn()
     {
-        _pollCts?.Cancel();
-        _pollCts = new CancellationTokenSource(timeout);
+        if (_providerSignIn is not { } attempt)
+            return;
 
-        try
+        _providerSignIn = null;
+        attempt.Cancel();
+
+        IsLoading = false;
+        HasError = false;
+        StatusMessage = string.Empty;
+    }
+
+    /// <summary>The token once the browser sign-in finishes, or null when it doesn't within <paramref name="timeout"/>.</summary>
+    /// <exception cref="OperationCanceledException">The sign-in was abandoned.</exception>
+    private async Task<LANCommander.SDK.Models.AuthToken?> PollForTokenAsync(
+        string requestId, TimeSpan timeout, CancellationToken abandoned)
+    {
+        var deadline = DateTime.UtcNow + timeout;
+
+        while (DateTime.UtcNow < deadline)
         {
-            while (!_pollCts.Token.IsCancellationRequested)
-            {
-                var token = await _authenticationClient.RedeemTokenAsync(requestId);
+            abandoned.ThrowIfCancellationRequested();
 
-                if (token != null)
-                    return token;
+            var token = await _authenticationClient.RedeemTokenAsync(requestId);
 
-                await Task.Delay(2000, _pollCts.Token);
-            }
-        }
-        catch (OperationCanceledException)
-        {
-            // Timeout or cancellation
+            if (token != null)
+                return token;
+
+            await Task.Delay(ProviderPollInterval, abandoned);
         }
 
         return null;
     }
 
-    private static void OpenBrowser(Uri url)
+    /// <summary>Opens the provider's sign-in page; tests replace it so no browser starts.</summary>
+    internal Action<Uri> OpenBrowser { get; set; } = OpenSystemBrowser;
+
+    private static void OpenSystemBrowser(Uri url)
     {
         var urlString = url.ToString();
 
@@ -410,7 +466,7 @@ public partial class LoginViewModel : ViewModelBase
     [RelayCommand]
     private void ChangeServer()
     {
-        _pollCts?.Cancel();
+        CancelProviderSignIn();
         ChangeServerRequested?.Invoke(this, EventArgs.Empty);
     }
 }

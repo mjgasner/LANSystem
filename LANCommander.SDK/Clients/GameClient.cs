@@ -116,7 +116,7 @@ namespace LANCommander.SDK.Services
 
         private readonly InstallProgress _installProgress = new();
 
-        private readonly Dictionary<Guid, CancellationTokenSource> _running = new();
+        private readonly RunningGames _running = new();
 
         public async Task<IEnumerable<Game>> GetAsync()
         {
@@ -710,7 +710,7 @@ namespace LANCommander.SDK.Services
                     });
                 });
 
-                _reader = await ReaderFactory.OpenAsyncReader(stream, new ReaderOptions { Progress = progress, RewindableBufferSize = ArchiveRewindableBufferSize }, cancellationToken);
+                _reader = await ReaderFactory.OpenAsyncReader(stream, new ReaderOptions { ArchiveEncoding = LANCommander.SDK.Utilities.ZipEntryNameEncoding.CreateArchiveEncoding(), Progress = progress, RewindableBufferSize = ArchiveRewindableBufferSize }, cancellationToken);
 
                 _installProgress.Status = InstallStatus.Downloading;
                 OnInstallProgressUpdate?.Invoke(_installProgress);
@@ -1686,9 +1686,19 @@ namespace LANCommander.SDK.Services
                 throw new InstallException($"Could not fetch game info for {planItem.Title}");
             }
 
-            // Set the progress context so OnInstallProgressUpdate events carry the game reference
+            // Set the progress context so OnInstallProgressUpdate events carry the game reference.
+            // The instance is shared across installs, so also drop the previous item's figures;
+            // otherwise its status and byte counts ride along until this item's download starts.
             _installProgress.Game = game;
             _installProgress.Title = game.Title;
+            _installProgress.Tool = null;
+            _installProgress.Redistributable = null;
+            _installProgress.Status = InstallStatus.Starting;
+            _installProgress.Indeterminate = false;
+            _installProgress.BytesTransferred = 0;
+            _installProgress.TotalBytes = 0;
+            _installProgress.TransferSpeed = 0;
+            _installProgress.TimeRemaining = TimeSpan.Zero;
 
             var gameFileList = installResult.FileList;
             SDK.Models.Manifest.Game manifest = null;
@@ -1936,7 +1946,8 @@ namespace LANCommander.SDK.Services
         /// previous version listed. Call after the manifest has been switched to the new version.
         /// </summary>
         /// <param name="previousRedistributableIds">The redistributables the install's previous version listed.</param>
-        public async Task SyncRedistributablesAsync(string installDirectory, Guid gameId, IEnumerable<Guid> previousRedistributableIds, CancellationToken cancellationToken = default)
+        /// <returns>The plan that was carried out.</returns>
+        public async Task<RedistributableSyncPlan> SyncRedistributablesAsync(string installDirectory, Guid gameId, IEnumerable<Guid> previousRedistributableIds, CancellationToken cancellationToken = default)
         {
             var manifests = await GetManifestsAsync(installDirectory, gameId);
 
@@ -1962,7 +1973,7 @@ namespace LANCommander.SDK.Services
             }
 
             if (plan.Install.Count == 0)
-                return;
+                return plan;
 
             var game = new Game { Id = gameId, InstallDirectory = installDirectory };
 
@@ -1986,6 +1997,8 @@ namespace LANCommander.SDK.Services
                     logger?.LogError(ex, "Could not install redistributable {RedistributableId} for game {GameId}", redistributableId, gameId);
                 }
             }
+
+            return plan;
         }
 
         /// <summary>
@@ -2369,17 +2382,9 @@ namespace LANCommander.SDK.Services
             logger?.LogTrace("Refreshing manifest and scripts for game {GameId} in {InstallDirectory}", gameId, installDirectory);
 
             var manifest = await GetManifestAsync(gameId);
-            await ManifestHelper.WriteAsync(manifest, installDirectory);
-
             var scripts = await GetScriptsAsync(gameId);
 
-            if (scripts != null && scripts.Any())
-            {
-                var game = new Game { Id = gameId };
-
-                foreach (var script in scripts)
-                    await ScriptHelper.SaveScriptAsync(game, script, installDirectory);
-            }
+            await WriteRefreshedConfigAsync(installDirectory, gameId, manifest, scripts);
         }
 
         /// <summary>
@@ -2392,17 +2397,51 @@ namespace LANCommander.SDK.Services
             logger?.LogTrace("Refreshing version {VersionId} manifest and scripts for game {GameId} in {InstallDirectory}", versionId, gameId, installDirectory);
 
             var manifest = await GetManifestAsync(gameId, versionId);
-            await ManifestHelper.WriteAsync(manifest, installDirectory);
-
             var scripts = await GetScriptsAsync(gameId, versionId);
 
-            if (scripts != null && scripts.Any())
-            {
-                var game = new Game { Id = gameId };
+            await WriteRefreshedConfigAsync(installDirectory, gameId, manifest, scripts);
+        }
 
-                foreach (var script in scripts)
-                    await ScriptHelper.SaveScriptAsync(game, script, installDirectory);
+        /// <summary>
+        /// Writes a freshly fetched manifest and script set over an install's config. Both are fetched before
+        /// anything is written, so a failed request leaves the install's config as it was. The player's own
+        /// option values in the on-disk manifest are carried over, and scripts the version no longer has are
+        /// removed so they stop running.
+        /// </summary>
+        private async Task WriteRefreshedConfigAsync(string installDirectory, Guid gameId, Models.Manifest.Game manifest, IEnumerable<Script> scripts)
+        {
+            if (manifest == null)
+                return;
+
+            Models.Manifest.Game existing = null;
+
+            try
+            {
+                if (ManifestHelper.Exists(installDirectory, gameId))
+                    existing = await ManifestHelper.ReadAsync<Models.Manifest.Game>(installDirectory, gameId);
             }
+            catch (Exception ex)
+            {
+                logger?.LogWarning(ex, "Could not read the existing manifest for game {GameId}; player option values will be rewritten at launch", gameId);
+            }
+
+            ManifestHelper.CarryOverLocalOptions(manifest, existing);
+
+            await ManifestHelper.WriteAsync(manifest, installDirectory);
+
+            var scriptList = scripts?.Where(s => s != null).ToList() ?? [];
+            // A script with no contents isn't written, so it doesn't keep an older file of its type either
+            var writtenTypes = scriptList
+                .Where(s => !String.IsNullOrWhiteSpace(s.Contents))
+                .Select(s => s.Type)
+                .ToList();
+
+            var game = new Game { Id = gameId };
+
+            foreach (var script in scriptList)
+                await ScriptHelper.SaveScriptAsync(game, script, installDirectory);
+
+            ScriptHelper.RemoveScriptsExcept(installDirectory, gameId, writtenTypes);
         }
 
         private async Task<Models.Manifest.Game> WriteManifestAsync(string installDirectory, Game game)
@@ -2445,7 +2484,12 @@ namespace LANCommander.SDK.Services
 
         private async Task WriteScriptsAsync(string installDirectory, Game game)
         {
-            var scripts = await GetScriptsAsync(game.Id);
+            // Scripts belong to a version; fetch the ones for the version whose manifest was just written
+            var versionId = GetInstalledVersionId(installDirectory, game.Id);
+
+            var scripts = versionId is Guid installedVersionId
+                ? await GetScriptsAsync(game.Id, installedVersionId)
+                : await GetScriptsAsync(game.Id);
 
             if (scripts != null && scripts.Any())
             {
@@ -2612,7 +2656,7 @@ namespace LANCommander.SDK.Services
                     });
                 });
 
-                _reader = await ReaderFactory.OpenAsyncReader(stream, new ReaderOptions { Progress = progress, RewindableBufferSize = ArchiveRewindableBufferSize }, cancellationToken);
+                _reader = await ReaderFactory.OpenAsyncReader(stream, new ReaderOptions { ArchiveEncoding = LANCommander.SDK.Utilities.ZipEntryNameEncoding.CreateArchiveEncoding(), Progress = progress, RewindableBufferSize = ArchiveRewindableBufferSize }, cancellationToken);
 
                 _installProgress.Status = skipFiles?.Count > 0 ? InstallStatus.VerifyingFiles : InstallStatus.Downloading;
                 _installProgress.BytesTransferred = 0;
@@ -2695,6 +2739,21 @@ namespace LANCommander.SDK.Services
 
                         // Skip to next entry
                         await using var es = await _reader.OpenEntryStreamAsync(cancellationToken);
+                    }
+                }
+
+                // Progress reports are rate limited, so the last one usually lands short of the end.
+                // Report the finished extraction so the bar doesn't sit there for the remaining tasks.
+                if (!_reader.Cancelled)
+                {
+                    lock (monitorLock)
+                    {
+                        _installProgress.BytesTransferred = stream.Length;
+                        _installProgress.TotalBytes = stream.Length;
+                        _installProgress.TransferSpeed = 0;
+                        _installProgress.TimeRemaining = TimeSpan.Zero;
+
+                        OnInstallProgressUpdate?.Invoke(_installProgress);
                     }
                 }
 
@@ -2799,6 +2858,55 @@ namespace LANCommander.SDK.Services
                 default:
                     return baseInstallDirectory;
             }
+        }
+
+        /// <summary>
+        /// The inverse of <see cref="GetAddonInstallDirectory"/>: finds where the base game of an
+        /// installed addon lives, given the addon's own install directory. Returns
+        /// <paramref name="installDirectory"/> for games that aren't addons, and null when the base
+        /// game's manifest can't be found.
+        /// </summary>
+        public static string GetBaseInstallDirectory(string installDirectory, Models.Manifest.Game manifest)
+        {
+            if (string.IsNullOrWhiteSpace(installDirectory) || manifest == null || !manifest.IsAddon || manifest.BaseGameId == Guid.Empty)
+                return installDirectory;
+
+            var directory = installDirectory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            var parent = Path.GetDirectoryName(directory);
+
+            // Try the location InstallTo implies first, then the others in case the setting
+            // changed on the server after the addon was installed
+            var candidates = (manifest.InstallTo ?? GameInstallLocation.BaseGameDirectory) switch
+            {
+                GameInstallLocation.SubDirectory => new[] { parent, directory },
+                GameInstallLocation.OwnDirectory => new string[] { },
+                _ => new[] { directory, parent },
+            };
+
+            foreach (var candidate in candidates)
+            {
+                if (!string.IsNullOrWhiteSpace(candidate) && ManifestHelper.Exists(candidate, manifest.BaseGameId))
+                    return candidate;
+            }
+
+            // Own directory addons sit beside their base game under the same install root
+            if (!string.IsNullOrWhiteSpace(parent) && Directory.Exists(parent))
+            {
+                try
+                {
+                    foreach (var sibling in Directory.EnumerateDirectories(parent))
+                    {
+                        if (ManifestHelper.Exists(sibling, manifest.BaseGameId))
+                            return sibling;
+                    }
+                }
+                catch (Exception)
+                {
+                    // Unreadable install root; fall through to not found
+                }
+            }
+
+            return null;
         }
 
         private static string ResolveOwnDirectory(Game game, string root)
@@ -3122,11 +3230,11 @@ namespace LANCommander.SDK.Services
                 await pluginEventBus.PublishAsync(new GameBeforeLaunchEvent(gameId, installDirectory, action?.Name));
 
                 Task heartbeatTask = null;
+                CancellationTokenSource cancellationTokenSource = null;
 
                 try
                 {
-                    var cancellationTokenSource = new CancellationTokenSource();
-                    _running[gameId] = cancellationTokenSource;
+                    cancellationTokenSource = _running.Start(gameId);
 
                     heartbeatTask = SendKeepAlivesAsync(gameId, cancellationTokenSource.Token);
 
@@ -3176,8 +3284,8 @@ namespace LANCommander.SDK.Services
                     if (!runWrapperHandled)
                         await context.ExecuteGameActionAsync(installDirectory, gameId, action, args, cancellationTokenSource.Token);
 
-                    _running.Remove(gameId);
-                    
+                    _running.End(gameId, cancellationTokenSource);
+
                     await StopHeartbeatAsync(cancellationTokenSource, heartbeatTask);
                     
                     cancellationTokenSource.Dispose();
@@ -3186,11 +3294,10 @@ namespace LANCommander.SDK.Services
                 }
                 catch (Exception ex)
                 {
-                    if (_running.TryGetValue(gameId, out var cts))
+                    if (cancellationTokenSource != null && _running.End(gameId, cancellationTokenSource))
                     {
-                        _running.Remove(gameId);
-                        await StopHeartbeatAsync(cts, heartbeatTask);
-                        cts.Dispose();
+                        await StopHeartbeatAsync(cancellationTokenSource, heartbeatTask);
+                        cancellationTokenSource.Dispose();
                     }
                     logger?.LogError(ex, "Game failed to run");
                     throw;
@@ -3304,23 +3411,9 @@ namespace LANCommander.SDK.Services
             }
         }
 
-        public async Task Stop(Guid gameId)
-        {
-            if (_running.ContainsKey(gameId))
-            {
-                await _running[gameId].CancelAsync();
+        public Task Stop(Guid gameId) => _running.StopAsync(gameId);
 
-                _running.Remove(gameId);
-            }
-        }
-
-        public bool IsRunning(Guid gameId)
-        {
-            if (!_running.ContainsKey(gameId))
-                return false;
-
-            return !_running[gameId].IsCancellationRequested;
-        }
+        public bool IsRunning(Guid gameId) => _running.IsRunning(gameId);
 
         /// <summary>
         /// Uploads an .lcx package and imports it, creating or updating the game it describes.
@@ -3557,12 +3650,12 @@ namespace LANCommander.SDK.Services
         /// <param name="entries">
         /// A collection of tuples containing the game ID and the corresponding file path.
         /// </param>
-        public async Task DownloadFilesAsync(string installDirectory, IEnumerable<(Guid GameId, string FilePath)> entries)
+        public async Task DownloadFilesAsync(string installDirectory, IEnumerable<(Guid GameId, string FilePath)> entries, CancellationToken cancellationToken = default)
         {
             var groups = entries.GroupBy(x => x.GameId);
             foreach (var group in groups)
             {
-                await DownloadFilesAsync(installDirectory, group.Key, group.Select(x => x.FilePath).ToList());
+                await DownloadFilesAsync(installDirectory, group.Key, group.Select(x => x.FilePath).ToList(), cancellationToken);
             }
         }
 
@@ -3592,7 +3685,7 @@ namespace LANCommander.SDK.Services
 
             try
             {
-                _reader = await ReaderFactory.OpenAsyncReader(stream, new ReaderOptions { RewindableBufferSize = ArchiveRewindableBufferSize }, cancellationToken);
+                _reader = await ReaderFactory.OpenAsyncReader(stream, new ReaderOptions { ArchiveEncoding = LANCommander.SDK.Utilities.ZipEntryNameEncoding.CreateArchiveEncoding(), RewindableBufferSize = ArchiveRewindableBufferSize }, cancellationToken);
 
                 while (await _reader.MoveToNextEntryAsync(cancellationToken))
                 {

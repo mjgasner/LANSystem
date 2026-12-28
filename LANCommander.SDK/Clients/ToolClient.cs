@@ -98,6 +98,33 @@ namespace LANCommander.SDK.Services
                 await ScriptHelper.SaveScriptAsync(tool, script, installDirectory);
         }
         
+        /// <summary>
+        /// Refreshes an installed tool's manifest (its actions) and scripts from the server without touching its
+        /// files. Both are fetched before anything is written, and scripts the tool no longer has are removed.
+        /// </summary>
+        public async Task RefreshManifestAndScriptsAsync(string installDirectory, Guid toolId)
+        {
+            logger?.LogTrace("Refreshing manifest and scripts for tool {ToolId} in {InstallDirectory}", toolId, installDirectory);
+
+            var manifest = await GetManifestAsync(toolId);
+            var scripts = (await GetScriptsAsync(toolId))?
+                .Where(s => s != null && s.Type != ScriptType.Package)
+                .ToList() ?? [];
+
+            if (manifest == null)
+                return;
+
+            await ManifestHelper.WriteAsync(manifest, installDirectory);
+
+            var tool = new Tool { Id = toolId };
+
+            foreach (var script in scripts)
+                await ScriptHelper.SaveScriptAsync(tool, script, installDirectory);
+
+            ScriptHelper.RemoveScriptsExcept(installDirectory, toolId,
+                scripts.Where(s => !string.IsNullOrWhiteSpace(s.Contents)).Select(s => s.Type));
+        }
+
         public async Task<Stream> Stream(Guid id)
         {
             return await apiRequestFactory
@@ -481,7 +508,7 @@ namespace LANCommander.SDK.Services
                     });
                 });
 
-                _reader = await ReaderFactory.OpenAsyncReader(stream, new ReaderOptions { Progress = progress }, cancellationToken);
+                _reader = await ReaderFactory.OpenAsyncReader(stream, new ReaderOptions { ArchiveEncoding = LANCommander.SDK.Utilities.ZipEntryNameEncoding.CreateArchiveEncoding(), Progress = progress }, cancellationToken);
 
                 while (await _reader.MoveToNextEntryAsync(cancellationToken))
                 {

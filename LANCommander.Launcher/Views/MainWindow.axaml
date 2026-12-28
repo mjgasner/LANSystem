@@ -103,10 +103,24 @@
                     </StackPanel>
                 </Button>
 
+                <!-- A newer launcher is available: installs it behind the update window -->
+                <Button Command="{Binding InstallUpdateCommand}"
+                        IsVisible="{Binding IsUpdateAvailable}"
+                        Classes="Glass"
+                        Padding="6"
+                        VerticalAlignment="Center"
+                        ToolTip.Tip="{Binding UpdateToolTip}">
+                    <Icon Type="Regular" Value="ArrowCircleUp" Width="18" Height="18" Foreground="{DynamicResource AccentTextBrush}" />
+                </Button>
+
                 <Button Classes="Primary"
                         Padding="8,4">
                     <Button.Flyout>
                         <MenuFlyout Placement="BottomEdgeAlignedRight">
+                            <!-- Alias and avatar are kept on the server -->
+                            <MenuItem Header="Edit Profile..."
+                                      Command="{Binding ShellViewModel.ShowEditProfileCommand}"
+                                      IsVisible="{Binding !ShellViewModel.IsOfflineMode}" />
                             <!-- Only shown to accounts that may create games on the server, and
                                  only where packaging can actually run. -->
                             <MenuItem Header="Package a Game..."

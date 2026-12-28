@@ -57,7 +57,7 @@
                 @if (ColumnPicker)
                 {
                     <Popover Content="ColumnPickerContent" MaxWidth="280" Class="lc-table-columns">
-                        <Button Small Icon="IconType.Columns">Columns</Button>
+                        <Button Icon="IconType.Columns">Columns</Button>
                     </Popover>
                 }
             </div>
@@ -98,7 +98,7 @@
                 <div class="@(_view == TableView.Tiles ? "lc-table-rows lc-table-rows-hidden" : "lc-table-rows")">
                 <RadzenDataGrid @ref="_grid"
                                 TItem="TItem"
-                                Data="_rows"
+                                Data="_gridRows"
                                 LoadData="LoadDataAsync"
                                 IsLoading="_loading"
                                 AllowSorting="true"
@@ -254,6 +254,12 @@
     /// <summary>Adds a Columns button to the toolbar, listing the columns to show or hide.</summary>
     [Parameter] public bool ColumnPicker { get; set; }
 
+    /// <summary>
+    /// Raised after a column is shown or hidden, so a host rendering <see cref="ColumnPickerContent"/>
+    /// in its own toolbar re-renders the checkboxes.
+    /// </summary>
+    [Parameter] public EventCallback ColumnsChanged { get; set; }
+
     /// <summary>Adds a checkbox column; the checked rows are bound through <see cref="Values"/>.</summary>
     [Parameter] public bool Selectable { get; set; }
 
@@ -336,8 +342,12 @@
 
     RadzenDataGrid<TItem>? _grid;
     readonly List<TableColumnInfo> _columns = [];
-    // Null until the first load: Radzen only calls LoadData while it has no data
+    // The page's own rows. Null until the first load: Radzen only calls LoadData while it has no data
     List<TItem>? _rows;
+    // What the grid draws: the page's rows, each followed by its children while expanded inline
+    List<TItem>? _gridRows;
+    // Rows expanded by an inline expander, by key, so they stay expanded when the page reloads
+    readonly HashSet<object?> _expandedKeys = [];
     IReadOnlyDictionary<TItem, IReadOnlyList<TItem>> _children = new Dictionary<TItem, IReadOnlyList<TItem>>();
     IList<TItem> _selected = new List<TItem>();
     int _total;
@@ -350,6 +360,8 @@
     TableTileSize _tileSize = TableTileSize.Medium;
     IReadOnlyList<SelectItem<int>> _pageSizeItems = [];
     bool _loading;
+    // Set by RefreshAsync for the load it starts: that load leaves the loading indicator off
+    bool _silent;
     bool _ready;
     Exception? _error;
     string? _search;
@@ -472,7 +484,13 @@
 
     async Task LoadDataAsync(LoadDataArgs args)
     {
-        _loading = true;
+        // Taken at once, so a reload that starts while this one is in flight shows the indicator as usual
+        var silent = _silent;
+        _silent = false;
+
+        if (!silent)
+            _loading = true;
+
         _error = null;
 
         try
@@ -511,6 +529,7 @@
             _rows = result.Items.ToList();
             _topLevelKeys = _rows.Select(_keyOf).ToHashSet();
             _children = result.Children ?? new Dictionary<TItem, IReadOnlyList<TItem>>();
+            _gridRows = WithExpandedChildren(_rows);
             _groupCounts = result.GroupCounts;
             _total = result.Total;
 
@@ -518,6 +537,7 @@
             if (_page > 0 && _rows.Count == 0 && _total > 0)
             {
                 _page = PageCount - 1;
+                _silent = silent;
                 await LoadDataAsync(args);
                 return;
             }
@@ -534,12 +554,19 @@
         {
             Logger.LogError(ex, "Failed to load table rows");
             _error = ex;
-            _rows = [];
-            _total = 0;
+
+            // A silent refresh keeps the rows already shown, under the error
+            if (!silent)
+            {
+                _rows = [];
+                _gridRows = [];
+                _total = 0;
+            }
         }
         finally
         {
-            _loading = false;
+            if (!silent)
+                _loading = false;
         }
     }
 
@@ -573,6 +600,27 @@
 
         if (_grid != null)
             await _grid.Reload();
+    }
+
+    /// <summary>
+    /// Loads the current page again without the loading indicator: the rows shown stay until the new
+    /// ones replace them, e.g. for updates on a timer. If it fails, the error shows above those rows.
+    /// </summary>
+    public async Task RefreshAsync()
+    {
+        if (_grid == null)
+            return;
+
+        _silent = true;
+
+        try
+        {
+            await _grid.Reload();
+        }
+        finally
+        {
+            _silent = false;
+        }
     }
 
     /// <summary>Loads the first page again, e.g. after the rows' filter changed.</summary>
@@ -713,7 +761,8 @@
 
     void RowRender(RowRenderEventArgs<TItem> args)
     {
-        args.Expandable = _children.TryGetValue(args.Data, out var children) && children.Count > 0;
+        // An inline expander splices children into the rows itself; the grid's own toggle is for the rest
+        args.Expandable = !InlineExpander && _children.TryGetValue(args.Data, out var children) && children.Count > 0;
 
         if (RowMark?.Invoke(args.Data) is { } mark)
             args.Attributes["data-lc-mark"] = mark;
@@ -736,13 +785,13 @@
         if (!_children.TryGetValue(row, out var children) || children.Count == 0)
             return content;
 
-        var expanded = _grid?.IsRowExpanded(row) ?? false;
+        var expanded = _expandedKeys.Contains(_keyOf(row));
         var summary = ChildSummary?.Invoke(children);
 
         return @<span class="lc-table-expandable">
             <button type="button" class="@(expanded ? "lc-table-expander lc-table-expander-open" : "lc-table-expander")"
                     aria-expanded="@(expanded ? "true" : "false")" aria-label="@(expanded ? "Collapse" : "Expand")"
-                    @onclick="() => ToggleRowAsync(row)" @onclick:stopPropagation>
+                    @onclick="() => ToggleRow(row)" @onclick:stopPropagation>
                 <Icon Type="IconType.CaretRight" />
             </button>
             <span class="lc-table-expandable-content">@content</span>
@@ -753,21 +802,39 @@
         </span>;
     }
 
-    async Task ToggleRowAsync(TItem row)
+    /// <summary>
+    /// Expands a collapsed row and collapses an expanded one, by splicing its children into the rows
+    /// the grid draws. Not through the grid's own child rows: once any row has them, Radzen sorts the
+    /// page again in memory, which reorders a page the database sorted differently (SQLite puts
+    /// "BZFlag" before "Baba Is You"; .NET puts it after "Blood").
+    /// </summary>
+    void ToggleRow(TItem row)
     {
-        if (_grid == null)
-            return;
+        var key = _keyOf(row);
 
-        // Expands a collapsed row and collapses an expanded one
-        await _grid.ExpandRow(row);
+        if (!_expandedKeys.Remove(key))
+            _expandedKeys.Add(key);
 
-        // Radzen drops its cached view when a row's children load but not its cached grouped view, so
-        // a grouped table would keep drawing the rows without them. Replacing the group with itself
-        // is the only public way to clear that cache.
-        if (_groups.Count > 0)
-            _groups[0] = _groups[0];
+        // A new list, so the grid drops its cached (and grouped) views of the old one
+        _gridRows = WithExpandedChildren(_rows);
+    }
 
-        StateHasChanged();
+    List<TItem>? WithExpandedChildren(List<TItem>? rows)
+    {
+        if (rows == null || _expandedKeys.Count == 0)
+            return rows == null ? null : [.. rows];
+
+        var withChildren = new List<TItem>(rows.Count);
+
+        foreach (var row in rows)
+        {
+            withChildren.Add(row);
+
+            if (_expandedKeys.Contains(_keyOf(row)) && _children.TryGetValue(row, out var children))
+                withChildren.AddRange(children);
+        }
+
+        return withChildren;
     }
 
     void LoadChildData(DataGridLoadChildDataEventArgs<TItem> args)
@@ -842,7 +909,11 @@
     bool IsColumnVisible(string key, bool hiddenByDefault) =>
         _settings.HiddenColumns?.Contains(key) != true && (_settings.ShownColumns?.Contains(key) == true || !hiddenByDefault);
 
-    RenderFragment ColumnPickerContent => @<div class="lc-table-column-picker" role="group" aria-label="Columns">
+    /// <summary>
+    /// The column checkboxes behind the Columns button, for a host that puts the button in its own
+    /// toolbar instead of setting <see cref="ColumnPicker"/>.
+    /// </summary>
+    public RenderFragment ColumnPickerContent => @<div class="lc-table-column-picker" role="group" aria-label="Columns">
         @foreach (var column in _columns.Where(c => c.Pickable && !string.IsNullOrEmpty(c.Title)))
         {
             var key = column.Key;
@@ -864,6 +935,7 @@
 
         await SaveSettingsAsync();
         StateHasChanged();
+        await ColumnsChanged.InvokeAsync();
     }
 
     SortOrder? ITableHost.InitialSortOrder(TableColumnInfo column, ColumnSort defaultSort)

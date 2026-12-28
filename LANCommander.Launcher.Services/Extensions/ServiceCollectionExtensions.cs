@@ -83,7 +83,6 @@ namespace LANCommander.Launcher.Services.Extensions
             services.AddScoped<ScriptDebugWorkspaceService>();
             services.AddScoped<ScriptDebugRunner>();
 
-            services.AddSingleton<ImportManagerService>();
             services.AddScoped<CollectionService>();
             services.AddScoped<CommandLineService>();
             services.AddScoped<CompanyService>();
@@ -105,7 +104,7 @@ namespace LANCommander.Launcher.Services.Extensions
             services.AddScoped<ToolService>();
             services.AddScoped<SaveService>();
             services.AddScoped<TagService>();
-            services.AddScoped<UpdateService>();
+            services.AddSingleton<UpdateService>();
             
             #region Import
 

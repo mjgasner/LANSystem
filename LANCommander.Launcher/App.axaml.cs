@@ -78,6 +78,19 @@ public partial class App : Application
 
             if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
             {
+                // An update cut short in the middle of swapping files was rolled back; the files this
+                // process started from may be a mix of two versions, so start again from the restored ones
+                if (Services.GetRequiredService<UpdateService>().Recover())
+                {
+                    _logger.LogWarning("Restarting after rolling back an interrupted launcher update");
+
+                    LauncherUpdateHandover.RequestRestart();
+                    desktop.Shutdown();
+
+                    base.OnFrameworkInitializationCompleted();
+                    return;
+                }
+
                 desktop.ShutdownMode = ShutdownMode.OnMainWindowClose;
                 
                 var mainViewModel = Services.GetRequiredService<MainWindowViewModel>();
@@ -136,6 +149,7 @@ public partial class App : Application
 
                 var protocolHandler = Services.GetRequiredService<ProtocolRequestHandler>();
                 protocolHandler.Attach(mainViewModel, mainWindow.RestoreFromTray);
+                mainWindow.HeldForUpdateChanged += (_, _) => protocolHandler.Paused = mainWindow.IsHeldForUpdate;
 
                 if (Program.PendingProtocolUrl is { } pendingUrl)
                     protocolHandler.Enqueue(pendingUrl);
@@ -157,6 +171,8 @@ public partial class App : Application
                 // running instance to restore its window instead of opening a duplicate.
                 singleInstance.RestoreRequested += (_, _) =>
                     Avalonia.Threading.Dispatcher.UIThread.Post(mainWindow.RestoreFromTray);
+
+                singleInstance.StartDelivering();
                 mainWindow.Closed += (_, _) => singleInstance.Dispose();
 
                 // Start gamepad navigation (gracefully disabled if SDL3 is absent)
@@ -209,77 +225,129 @@ public partial class App : Application
         _logger?.LogInformation("Renderer debug overlays enabled: {Overlays}", overlays);
     }
 
-    private async Task InitializeApplicationAsync()
+    private Task InitializeApplicationAsync()
     {
+        _logger?.LogInformation("Starting async initialization...");
+
+        var mainViewModel = Services!.GetRequiredService<MainWindowViewModel>();
+        var updateService = Services!.GetRequiredService<UpdateService>();
+
+        var startup = new StartupSequence(
+        [
+            new StartupStep("preparing the local library", () => Task.Run(PrepareStorageAsync)),
+            new StartupStep("finishing the last update", () =>
+            {
+                updateService.ConfirmStartup();
+
+                (Services!.GetService<IPackagingWorkerFactory>() as PackagingWorkerFactory)?.LogDiscovery();
+
+                LauncherLibraries.RemoveLegacyLayout(_logger);
+
+                return Task.CompletedTask;
+            }),
+            new StartupStep("connecting and loading your library", async () =>
+            {
+                _logger?.LogInformation("Initializing view model...");
+                await mainViewModel.InitializeAsync();
+                _logger?.LogInformation("View model initialized, application ready");
+            }),
+            new StartupStep("loading plugins", async () =>
+            {
+                try
+                {
+                    await Services!.GetRequiredService<LANCommander.SDK.Plugins.PluginLoaderService>()
+                        .InitializeAllAsync(Services!);
+
+                    RegisterPluginNavigationViews();
+                }
+                catch (Exception ex)
+                {
+                    _logger?.LogError(ex, "Could not initialize plugins");
+                }
+
+                // updated since the last start
+                _ = ShowUpdateNoticesAsync(updateService.TakeNotice(),
+                    Services!.GetRequiredService<LANCommander.PluginManagement.PluginStaging>().TakeUpdateNotes());
+
+                _ = updateService.CheckForUpdateAsync();
+            }),
+        ],
+        mainViewModel.SplashViewModel,
+        () => mainViewModel.CurrentView = mainViewModel.SplashViewModel,
+        _logger);
+
+        return startup.RunAsync();
+    }
+
+    private async Task PrepareStorageAsync()
+    {
+        using var scope = Services!.CreateScope();
+        var settingsProvider = scope.ServiceProvider.GetRequiredService<SettingsProvider<Settings.Settings>>();
+        var databaseContext = scope.ServiceProvider.GetRequiredService<Data.DatabaseContext>();
+
+        if (settingsProvider.CurrentValue.Games.InstallDirectories.Length == 0)
+        {
+            _logger?.LogInformation("Setting default install directory");
+            settingsProvider.Update(static s => s.Games.InstallDirectories = GetOSPlatform() switch
+            {
+                var platform when platform == OSPlatform.Windows => [Path.Combine(Path.GetPathRoot(AppContext.BaseDirectory) ?? "C:", "Games")],
+                var platform when platform == OSPlatform.Linux => [Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Games")],
+                var platform when platform == OSPlatform.OSX => [Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Games")],
+                _ => throw new NotSupportedException("Unsupported OS platform")
+            });
+        }
+
+        // Run database migrations
+        _logger?.LogInformation("Running database migrations...");
+        await databaseContext.Database.MigrateAsync();
+        await databaseContext.EnableWalModeAsync();
+        _logger?.LogInformation("Database migrations complete");
+    }
+
+    private static async Task ShowUpdateNoticesAsync(UpdateNotice? notice, IReadOnlyList<LANCommander.PluginManagement.PluginUpdateNote> plugins)
+    {
+        if (notice != null)
+            await ShowUpdateNoticeAsync(notice);
+
+        if (plugins.Count == 0)
+            return;
+
         try
         {
-            _logger?.LogInformation("Starting async initialization...");
-            
-            // Initialize application (same order as main Launcher/Program.cs)
-            using (var scope = Services!.CreateScope())
-            {
-                var connectionClient = scope.ServiceProvider.GetRequiredService<IConnectionClient>();
-                var settingsProvider = scope.ServiceProvider.GetRequiredService<SettingsProvider<Settings.Settings>>();
-                var databaseContext = scope.ServiceProvider.GetRequiredService<Data.DatabaseContext>();
-
-                // Connect to server
-                _logger?.LogInformation("Connecting to server...");
-                await connectionClient.ConnectAsync().ConfigureAwait(false);
-
-                if (!await connectionClient.PingAsync().ConfigureAwait(false))
-                {
-                    _logger?.LogWarning("Server not reachable, enabling offline mode");
-                    await connectionClient.EnableOfflineModeAsync().ConfigureAwait(false);
-                }
-
-                // Set default install directory if not configured
-                if (settingsProvider.CurrentValue.Games.InstallDirectories.Length == 0)
-                {
-                    _logger?.LogInformation("Setting default install directory");
-                    settingsProvider.Update(static s => s.Games.InstallDirectories = GetOSPlatform() switch
-                    {
-                        var platform when platform == OSPlatform.Windows => [Path.Combine(Path.GetPathRoot(AppContext.BaseDirectory) ?? "C:", "Games")],
-                        var platform when platform == OSPlatform.Linux => [Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Games")],
-                        var platform when platform == OSPlatform.OSX => [Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Games")],
-                        _ => throw new NotSupportedException("Unsupported OS platform")
-                    });
-                }
-
-                // Run database migrations
-                _logger?.LogInformation("Running database migrations...");
-                await databaseContext.Database.MigrateAsync().ConfigureAwait(false);
-                await databaseContext.EnableWalModeAsync().ConfigureAwait(false);
-                _logger?.LogInformation("Database migrations complete");
-            }
-
-            // Report which packaging workers were found. Worker discovery works under
-            // `dotnet run` and can silently fail in a packaged build where the files were never
-            // copied; without this the only symptom is a menu entry that never appears.
-            (Services!.GetService<IPackagingWorkerFactory>() as PackagingWorkerFactory)?.LogDiscovery();
-
-            // An update extracts over the previous release, which kept these beside the executable
-            LauncherLibraries.RemoveLegacyLayout(_logger);
-
-            // Initialize the view model on the UI thread
-            var mainViewModel = Services!.GetRequiredService<MainWindowViewModel>();
-            _logger?.LogInformation("Initializing view model...");
-            await mainViewModel.InitializeAsync().ConfigureAwait(false);
-            _logger?.LogInformation("View model initialized, application ready");
-
-            // Initialize plugins now that the service provider and core services are ready.
-            await Services!.GetRequiredService<LANCommander.SDK.Plugins.PluginLoaderService>()
-                .InitializeAllAsync(Services!).ConfigureAwait(false);
-
-            // Register plugin navigable views with the shared registry so the shell's
-            // content control can render them. The registry's data template reads its registration
-            // list live, so mappings added here are picked up even though the template was attached
-            // when the shell view was constructed.
-            RegisterPluginNavigationViews();
+            await UpdateNoticeOverlay.ShowAsync(
+                plugins.Count == 1 ? $"{plugins[0].Name} Was Updated" : "Plugins Were Updated",
+                plugins.Count == 1
+                    ? $"{plugins[0].Name} was updated to version {plugins[0].Version}."
+                    : $"{plugins.Count} plugins were updated.",
+                LANCommander.PluginManagement.PluginUpdateNote.ToMarkdown(plugins));
         }
         catch (Exception ex)
         {
-            _logger?.LogCritical(ex, "Fatal error during async initialization");
-            Console.Error.WriteLine($"Fatal error during async initialization: {ex}");
+            _logger?.LogWarning(ex, "Could not show the plugin release notes");
+        }
+    }
+
+    private static async Task ShowUpdateNoticeAsync(UpdateNotice notice)
+    {
+        try
+        {
+            var releaseNotes = string.Empty;
+
+            if (notice.Succeeded)
+            {
+                var notes = LANCommander.SDK.Updating.ReleaseNotes.Load(typeof(App).Assembly);
+
+                Semver.SemVersion.TryParse(notice.PreviousVersion, Semver.SemVersionStyles.Any, out var previous);
+
+                releaseNotes = LANCommander.SDK.Updating.ReleaseNotes.ToMarkdown(
+                    LANCommander.SDK.Updating.ReleaseNotes.Between(notes, previous, UpdateService.GetCurrentVersion()));
+            }
+
+            await UpdateNoticeOverlay.ShowAsync(notice, releaseNotes);
+        }
+        catch (Exception ex)
+        {
+            _logger?.LogWarning(ex, "Could not show the update notice");
         }
     }
 
@@ -351,6 +419,7 @@ public partial class App : Application
 
         // ViewModels
         services.AddSingleton<MainWindowViewModel>();
+        services.AddSingleton<UpdateInstaller>();
 
         // One script debugger window per game, opened from the game's action bar or context menu.
         services.AddSingleton<ScriptDebuggerWindowService>();
@@ -402,7 +471,17 @@ public partial class App : Application
         services.AddSingleton<TaskbarAttentionService>();
         services.AddSingleton<NotificationSoundPlayer>();
         services.AddSingleton<ChatAvatarCache>();
-        services.AddSingleton<SingleInstanceService>();
+        services.AddSingleton(sp =>
+        {
+            var logger = sp.GetRequiredService<ILogger<SingleInstanceService>>();
+
+            if (SingleInstanceService.Listening is not { } listening)
+                return new SingleInstanceService(logger);
+
+            listening.Logger = logger;
+
+            return listening;
+        });
         services.AddSingleton<ProtocolRequestHandler>();
         services.AddSingleton<INavigationService, NavigationService>();
 
@@ -439,8 +518,7 @@ public partial class App : Application
         registry.Register<GamesListViewModel>(() => new GamesListView());
         registry.Register<LibraryViewModel>(() => new GamesListView());
         registry.Register<GameDetailViewModel>(() => new GameDetailView());
-        registry.Register<SettingsViewModel>(() => new SettingsView());
-        registry.Register<PluginsViewModel>(() => new PluginsView());
+        registry.Register<SettingsViewModel>(() => new SettingsView());        registry.Register<PluginsViewModel>(() => new PluginsView());
         registry.Register<DownloadQueueViewModel>(() => new DownloadQueuePageView());
         registry.Register<VerifyFilesViewModel>(() => new VerifyFilesView());
 

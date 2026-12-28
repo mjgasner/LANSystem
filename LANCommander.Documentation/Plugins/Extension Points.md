@@ -185,6 +185,79 @@ public void ConfigureServices(IServiceCollection services)
 A source that returns results in pages sets `SupportsPaging`; otherwise the server asks only for
 page 0. A source that throws is shown with its error, and the other sources' results still appear.
 
+## Page embeds
+
+Pages written on the server can embed things on a line of their own, such as `{{game:<id>}}` or
+`{{toc}}`. A plugin adds a kind of its own, shown as one of its Razor components, by registering an
+[`IPageEmbedExtension`](/Plugins/API%20Reference#ipageembedextension). Its `Kind` is what authors
+write between the braces: letters only, matched without regard to case, and not one of the built-in
+kinds (game, server, redistributable, page, children, toc) or another plugin's. The page editor's
+Insert menu lists it by its `Name`.
+
+```csharp
+public sealed class LeaderboardEmbed : IPageEmbedExtension
+{
+    public string Kind => "leaderboard";
+
+    public string Name => "Leaderboard";
+
+    public Type Component => typeof(Leaderboard);
+
+    // {{leaderboard:<argument>}}; the editor asks the author to pick one of the choices
+    public bool TakesArgument => true;
+
+    public Task<IReadOnlyList<PageEmbedChoice>> GetChoicesAsync(CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyList<PageEmbedChoice>>([new("kills", "Most kills"), new("wins", "Most wins")]);
+}
+
+public void ConfigureServices(IServiceCollection services)
+{
+    services.AddSingleton<IPageEmbedExtension, LeaderboardEmbed>();
+}
+```
+
+The component is given the embed as its `Embed` parameter, a `PageEmbed` with the `Kind`, the
+`Argument` as written, the `PageId` (null in the site's header and footer) and whether the visitor
+`IsAdministrator`. An extension whose component has no such parameter isn't offered.
+
+```razor
+@inject IMatchStatisticsProvider Statistics
+
+@if (_rows != null)
+{
+    <div class="page-embed">
+        <div class="page-embed-title">@Embed.Argument</div>
+        @* ... *@
+    </div>
+}
+else if (Embed.IsAdministrator)
+{
+    <div class="page-embed page-embed-missing">No leaderboard called @Embed.Argument</div>
+}
+
+@code {
+    [Parameter] public PageEmbed Embed { get; set; } = default!;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        // Load what the embed shows from Embed.Argument
+    }
+}
+```
+
+The component is rendered interactively wherever the page is shown: on the page, in the site's header
+and footer, and in the editor's preview. It loads what it shows itself and decides what to show when
+the argument names nothing. Pages are public, so show only what any visitor may see unless
+`IsAdministrator` is set. A component that throws shows nothing to visitors and its error to
+administrators, and the rest of the page still appears.
+
+Embeds of a plugin's kind are only shown at the top level of a page, not inside a list or a quote,
+where administrators see a note instead. The built-in embed styles can be reused through the classes
+`page-embed`, `page-embed-body`, `page-embed-title`, `page-embed-meta` and `page-embed-description`;
+each component is wrapped in a `div` with the classes `page-embed-plugin` and
+`page-embed-plugin-{kind}`. An argument can't contain whitespace or braces, so choices that do aren't
+offered.
+
 ## Server engines
 
 The server runs game servers as processes on its own machine (the Local engine) or through another
@@ -706,6 +779,60 @@ placed in a section the user cannot see is not shown to them. Place entries mean
 `Main`, `Dashboards`, or the plugin area. An entry whose section is not recognized is shown in the
 plugin area, and a warning is logged.
 
+### Many entries, and groups of them
+
+A plugin can register as many entries as it likes, one registration each. `ServerNavigationLink`
+implements `IServerNavigationExtension` so they don't each need a class.
+
+To gather entries under an expandable group, like Dashboards or Settings, register an
+`IServerNavigationGroupExtension` (or a `ServerNavigationGroup`) and name its `Id` as the entries'
+`Section`. A group is placed with `Section`, `After` and `Order` just like an entry, and can be nested
+in another plugin group by naming that group's `Id` as its own `Section`:
+
+```csharp
+services.AddSingleton<IServerNavigationGroupExtension>(new ServerNavigationGroup
+{
+    Id = "com.mycompany.myplugin",
+    Label = "My Plugin",
+    Icon = "Package",
+    Section = ServerNavigationSection.Main,
+    After = ServerNavigationSection.Metadata,
+});
+
+services.AddSingleton<IServerNavigationExtension>(new ServerNavigationLink
+{
+    Id = "com.mycompany.myplugin.catalog",
+    Label = "Catalog",
+    Href = "/Plugins/MyPlugin/Catalog",
+    Section = "com.mycompany.myplugin",
+});
+
+services.AddSingleton<IServerNavigationExtension>(new ServerNavigationLink
+{
+    Id = "com.mycompany.myplugin.reports",
+    Label = "Reports",
+    Href = "/Plugins/MyPlugin/Reports",
+    Section = "com.mycompany.myplugin",
+});
+```
+
+Inside a group, entries and nested groups are ordered by `Order`, then by label, and
+`ServerNavigationAnchor.Start` places one first. A group's `Id` must not match an entry's id or a
+`ServerNavigationSection` value.
+
+Any plugin can place entries in any group. Plugins that each declare a group with the same `Id`
+share a single group holding all of their entries, so each of them works with or without the others
+installed. Choose an id neither plugin owns, such as `community.reports`. The shared group takes
+its label, icon and placement from the declaration with the lowest `Order`, with ties settled by the
+declarations' values rather than by load order, and logs a warning if the declarations disagree. It
+is shown to anyone who satisfies any of the declarations' `Access`, and each entry inside it is still
+checked against its own.
+
+A group is shown only while it holds an entry the user may see. Its `Access` hides it, and everything
+in it, from users who don't satisfy it; each entry inside is also checked against its own `Access`.
+Groups can't be placed in `Profile`, and groups nested in a cycle are ignored with a warning. An entry
+whose group isn't registered is shown in the plugin area.
+
 ### Plugin settings pages
 
 A plugin whose only page is a handful of settings doesn't need a navigation entry. Register an
@@ -728,6 +855,66 @@ It is offered only while the plugin is running, not while it is turned off or wa
 `Href` must be a plugin route under `/Plugins/`. A plugin registers at most one: if it registers more,
 none are shown and a warning is logged. The page itself is protected like any other plugin page, and
 with no `[PluginAccess]` only administrators can open it.
+
+### Docked bars
+
+Something that should be visible from every page, such as an application alert or a status bar, can
+be docked along the top or bottom edge of the window with an `IServerDockExtension`:
+
+```csharp
+public sealed class SyncStatusDockExtension : IServerDockExtension
+{
+    public string Id => "com.mycompany.sync.status";
+    public ServerDockPosition Position => ServerDockPosition.Bottom;
+    public Type Component => typeof(SyncStatusBar);
+}
+```
+
+```csharp
+services.AddSingleton<IServerDockExtension, SyncStatusDockExtension>();
+```
+
+```razor
+@* SyncStatusBar.razor: the bar's markup, sized to its content *@
+@inject SyncStatus Status
+@implements IDisposable
+
+<div class="sync-status-bar">
+    <span>@Status.Message</span>
+    @if (Status.LastRun is { } lastRun)
+    {
+        <span>Last synced @lastRun.ToLocalTime()</span>
+    }
+</div>
+
+@code {
+    protected override void OnInitialized() => Status.Changed += OnChanged;
+
+    void OnChanged() => _ = InvokeAsync(StateHasChanged);
+
+    public void Dispose() => Status.Changed -= OnChanged;
+}
+```
+
+The bar spans the width of the window, and the navigation and the page shrink to make room for it.
+It is created once when the interface loads and stays alive as the user moves between pages, so
+what it holds, such as an alert the user has dismissed or its subscriptions to the plugin's
+services, carries across navigation; a reload, or signing in again, starts it afresh. The component
+receives no parameters, so inject the services it needs. A bar that renders no elements while it has
+nothing to say, e.g. an alert banner with no active alerts, takes no space, and neither does an edge
+whose bars are all empty.
+
+Bars on the same edge are stacked by `Order`, then by `Id`, with the first against the window's
+edge. Ids follow the same rules as other extension ids: letters, digits, `.`, `-` and `_`. Bars that
+share an id are not shown, and neither is a bar whose `Component` isn't a Razor component; a warning
+is logged for each. A bar that throws while rendering is replaced by an error in place, leaving the
+other bars and the page working. With no `Access` the bar is shown only to administrators.
+`Access` only decides whether the bar is drawn, so anything it reaches, such as the plugin's
+endpoints, needs its own protection.
+
+Pages that fill the window can make room for bars too: the heights of the top and bottom edges are
+available as the CSS custom properties `--lc-dock-top` and `--lc-dock-bottom`, `0px` while nothing
+is docked there.
 
 ### Page access
 
@@ -836,6 +1023,51 @@ var locations = await StorageLocations.GetAsync(StorageLocationType.Archive);
 The server registers both services. Plugins should use them instead of resolving the server's
 database services or import internals, which are not part of the plugin surface.
 `PluginContext.Services` is scoped to `InitializeAsync` and must not be retained for later imports.
+
+### Import sources
+
+The import dialog has a switcher at its top: Upload and Local File are built in, and a plugin can
+add its own place to import from by registering an
+[`IImportSourceExtension`](/Plugins/API%20Reference#iimportsourceextension), e.g. a store library
+whose games can be imported directly. The source is offered only when importing one of its
+`SupportedTypes`, and its `Component` is shown below the switcher when chosen:
+
+```csharp
+public sealed class LibraryImportSource : IImportSourceExtension
+{
+    public string Id => "com.mycompany.myplugin.library";
+    public string Name => "My Library";
+    public IReadOnlyCollection<ManifestType> SupportedTypes => [ManifestType.Game];
+    public Type Component => typeof(LibraryImportPanel);
+}
+
+public void ConfigureServices(IServiceCollection services)
+{
+    services.AddSingleton<IImportSourceExtension, LibraryImportSource>();
+}
+```
+
+The component takes an [`ImportSourceContext`](/Plugins/API%20Reference#importsourcecontext) as
+its `Context` parameter and draws its own controls; the dialog adds Cancel and the storage location
+selector. When the administrator picks something, either write an LCX package and hand it back, so
+the dialog lists its records to choose from as for an upload:
+
+```razor
+@code {
+    [Parameter] public ImportSourceContext Context { get; set; } = default!;
+
+    async Task ImportAsync(LibraryGame game)
+    {
+        var package = await Packager.WriteAsync(game, Context.CancellationToken);
+
+        await Context.ImportPackageAsync(package, deleteWhenDone: true);
+    }
+}
+```
+
+or import it yourself, through `IPackageImporter` with `Context.StorageLocationId` or the record
+providers, and call `Context.CompleteAsync()` with any warnings. `Context.CancellationToken` is
+cancelled when the dialog closes.
 
 ## Managing records
 

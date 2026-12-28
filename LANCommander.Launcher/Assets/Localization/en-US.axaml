@@ -137,6 +137,8 @@
     <sys:String x:Key="LastPlayedHoursAgo">{0} hours ago</sys:String>
     <sys:String x:Key="LastPlayedDayAgo">{0} day ago</sys:String>
     <sys:String x:Key="LastPlayedDaysAgo">{0} days ago</sys:String>
+    <sys:String x:Key="PlayingNowPlayer">{0} player</sys:String>
+    <sys:String x:Key="PlayingNowPlayers">{0} players</sys:String>
 
     <!-- ── Game Detail ───────────────────────────────────────────────────── -->
     <sys:String x:Key="Singleplayer">Singleplayer</sys:String>
@@ -147,6 +149,7 @@
     <sys:String x:Key="GameStateInstalled">Installed</sys:String>
     <sys:String x:Key="GameStateNotInstalled">Not installed</sys:String>
     <sys:String x:Key="GameStateInstalling">Installing</sys:String>
+    <sys:String x:Key="GameStateUninstalling">Uninstalling</sys:String>
     <sys:String x:Key="GameStateRunning">Running</sys:String>
     <sys:String x:Key="GameStateUpToDate">Up to date</sys:String>
     <sys:String x:Key="GameStateUpdateAvailable">Update available</sys:String>

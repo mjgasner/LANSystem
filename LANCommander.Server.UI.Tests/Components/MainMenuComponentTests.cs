@@ -23,10 +23,10 @@ public class MainMenuComponentTests : BUnitTestContext
         var cut = Render<MainMenu>();
 
         Assert.Equal(
-            ["Dashboards", "-", "Games", "Metadata", "Redistributables", "Tools", "Servers", "Scripting", "-", "Pages", "Issues", "Files", "Settings"],
+            ["Dashboards", "Chat", "-", "Games", "Metadata", "Redistributables", "Tools", "Servers", "Scripting", "-", "Pages", "Issues", "Files", "Settings"],
             Labels(cut.Find(".lc-menu-list")));
 
-        Assert.Equal(["Overview", "Average Session Playtime", "Chat"], Labels(Group(cut, "Dashboards")));
+        Assert.Equal(["Overview", "Average Session Playtime"], Labels(Group(cut, "Dashboards")));
     }
 
     [Fact]
@@ -44,11 +44,36 @@ public class MainMenuComponentTests : BUnitTestContext
         var root = Labels(cut.Find(".lc-menu-list"));
         var settings = Labels(Group(cut, "Settings"));
 
-        Assert.Equal(["Games", "Metadata", "Catalog", "Redistributables"], root[2..6]);
+        Assert.Equal(["Games", "Metadata", "Catalog", "Redistributables"], root[3..7]);
         Assert.Equal(["Settings", "-", "Loose"], root[^3..]);
         Assert.Equal(["First Setting", "General", "Database", "Users", "Role Sync", "Roles"], settings[..6]);
         Assert.Equal(["API", "Lost Anchor", "Webhooks"], settings[^3..]);
         Assert.Equal(["HQ", "IGDB", "MobyGames", "PCGamingWiki"], Labels(Group(cut, "Integrations"))[..4]);
+    }
+
+    [Fact]
+    public void MainMenu_RendersPluginGroupsAsSubMenus()
+    {
+        Services.AddSingleton<IServerNavigationGroupExtension>(new ServerNavigationGroup
+        {
+            Id = "tools",
+            Label = "Plugin Tools",
+            Section = ServerNavigationSection.Main,
+            After = ServerNavigationSection.Metadata,
+        });
+        Services.AddSingleton<IServerNavigationGroupExtension>(new ServerNavigationGroup { Id = "nested", Label = "Nested", Section = "tools" });
+        Services.AddSingleton<IServerNavigationGroupExtension>(new ServerNavigationGroup { Id = "empty", Label = "Empty" });
+        Add(new Entry("catalog", "Catalog", "tools"));
+        Add(new Entry("reports", "Reports", "tools"));
+        Add(new Entry("deep", "Deep", "nested"));
+
+        var cut = Render<MainMenu>();
+        var root = Labels(cut.Find(".lc-menu-list"));
+
+        Assert.Equal(["Games", "Metadata", "Plugin Tools", "Redistributables"], root[3..7]);
+        Assert.DoesNotContain("Empty", root);
+        Assert.Equal(["Catalog", "Nested", "Reports"], Labels(Group(cut, "Plugin Tools")));
+        Assert.Equal(["Deep"], Labels(Group(cut, "Nested")));
     }
 
     void Add(IServerNavigationExtension entry) => Services.AddSingleton(entry);

@@ -672,6 +672,23 @@ Lists and manages the versions of games. Provided by the server; inject it into 
 - `Task SetRedistributableOptionsAsync(Guid versionId, Guid redistributableId, string optionsJson, CancellationToken cancellationToken)`
   - Sets option values as JSON for a redistributable already linked to the version.
 
+### IImportSourceExtension
+
+`interface` — `LANCommander.Server.Plugins.IImportSourceExtension`
+
+Adds a place to import records from to the server's import dialog, alongside the built-in Upload and Local File, e.g. a store library to pick games from. Register an implementation in `IPlugin.ConfigureServices`; any number of plugins may, one source per implementation.
+
+**Properties**
+
+- `string Id { get; }`
+  - Identifies the source; keep it stable: letters, digits, `.`, `-` and `_`, e.g. `com.mycompany.myplugin.library`.
+- `string Name { get; }`
+  - The name the switcher lists the source by, e.g. "GOG". Keep it short.
+- `IReadOnlyCollection<ManifestType> SupportedTypes { get; }`
+  - The kinds of record the source can import, e.g. only `Game`. The source is only offered when importing one of them.
+- `Type Component { get; }`
+  - The Razor component shown below the switcher, taking the `ImportSourceContext` as its `Context` parameter. An extension whose component doesn't is left out.
+
 ### IKeyProvider
 
 `interface` — `LANCommander.Server.Plugins.IKeyProvider`
@@ -862,6 +879,28 @@ Imports LCX packages through the server's own import pipeline, the same one the 
 - `Task<PackageImportResult> ImportStreamAsync(Stream package, Guid? storageLocationId, ManifestType? manifestType, IProgress<long> copyProgress, CancellationToken cancellationToken)`
   - Copies an LCX package stream to the server's temporary storage, then imports every record in it.
 
+### IPageEmbedExtension
+
+`interface` — `LANCommander.Server.Plugins.IPageEmbedExtension`
+
+Adds a kind of embed (shortcode) to the server's pages, alongside the built-in ones such as `{{game:<id>}}` and `{{toc}}`, shown as a Razor component of the plugin's. Register an implementation in `IPlugin.ConfigureServices`; any number of plugins may, one kind per implementation.
+
+**Properties**
+
+- `string Kind { get; }`
+  - What authors write between the braces, letters only and matched without regard to case, e.g. `leaderboard` for `{{leaderboard:<id>}}`. Must not be one of the built-in kinds (game, server, redistributable, page, children, toc) or another extension's.
+- `string Name { get; }`
+  - The name the editor's Insert menu lists the embed by, e.g. "Leaderboard".
+- `Type Component { get; }`
+  - The Razor component shown in place of each embed, taking the `PageEmbed` as its `Embed` parameter. An extension whose component doesn't is left out.
+- `bool TakesArgument { get; }`
+  - Whether the embed takes an argument. When true, the editor asks the author to pick one of `GetChoicesAsync` before inserting it; when false, it inserts `{{kind}}`.
+
+**Methods**
+
+- `Task<IReadOnlyList<PageEmbedChoice>> GetChoicesAsync(CancellationToken cancellationToken)`
+  - What the editor offers as the argument when `TakesArgument` is set, e.g. the plugin's leaderboards. Only asked by administrators editing a page. Choices whose value has whitespace or braces aren't offered.
+
 ### IPluginSettingsExtension
 
 `interface` — `LANCommander.Server.Plugins.IPluginSettingsExtension`
@@ -939,6 +978,25 @@ Manages the save paths of games, per version. Provided by the server; inject it 
 `interface` — `LANCommander.Server.Plugins.IScriptProvider`
 
 Manages the scripts of games (per version), redistributables, tools and servers. Provided by the server; inject it into a scoped plugin service or page.
+
+### IServerDockExtension
+
+`interface` — `LANCommander.Server.Plugins.IServerDockExtension`
+
+Docks a bar along the top or bottom edge of the server's interface, on every page that has the navigation, e.g. an alert banner or a status bar. Register an implementation in `IPlugin.ConfigureServices`; any number of plugins may.
+
+**Properties**
+
+- `string Id { get; }`
+  - Identifies the bar, and orders bars with the same `Order`: letters, digits, `.`, `-` and `_`, e.g. `com.mycompany.myplugin.player`. Bars that share an id with another aren't shown.
+- `ServerDockPosition Position { get; }`
+  - The edge the bar is docked to.
+- `Type Component { get; }`
+  - The Razor component rendered as the bar. It takes no parameters.
+- `int Order { get; }`
+  - Orders bars on the same edge; lower values sit nearer the edge.
+- `PluginAccessPolicy Access { get; }`
+  - Who sees the bar. Defaults to administrators only; use `AuthenticatedUser` for a bar every signed-in user gets.
 
 ### IServerEndpointExtension
 
@@ -1048,7 +1106,7 @@ An open `Terminal` console. The server reads it and writes to it at the same tim
 
 `interface` — `LANCommander.Server.Plugins.IServerNavigationExtension`
 
-Contributes a link to the server's primary navigation. Register an implementation in `IPlugin.ConfigureServices`.
+Contributes a link to the server's primary navigation. Register an implementation in `IPlugin.ConfigureServices`, once per link; a plugin may register any number, and `ServerNavigationLink` saves writing a class for each. Links can be gathered under an expandable `IServerNavigationGroupExtension`.
 
 **Properties**
 
@@ -1061,13 +1119,36 @@ Contributes a link to the server's primary navigation. Register an implementatio
 - `string Icon { get; }`
   - Optional LANCommander icon name.
 - `string Section { get; }`
-  - The section the entry is placed in, one of `ServerNavigationSection`. Null places it in the plugin area at the end of the navigation.
+  - The section the entry is placed in: one of `ServerNavigationSection`, or the `Id` of a plugin group. Null places it in the plugin area at the end of the navigation.
 - `string After { get; }`
   - The built-in entry in `Section` this entry follows: a link's route, e.g. `/Settings/Users`, or a group's `ServerNavigationSection`. Use `Start` to place it first; null, or an entry the section does not show, places it last.
 - `int Order { get; }`
   - Orders entries placed at the same spot; ties are sorted by label.
 - `PluginAccessPolicy Access { get; }`
   - Who may see this entry. Defaults to administrators only.
+
+### IServerNavigationGroupExtension
+
+`interface` — `LANCommander.Server.Plugins.IServerNavigationGroupExtension`
+
+Contributes an expandable group to the server's navigation, like Dashboards or Settings. Entries, and other groups, are placed in it by naming its `Id` as their section. Register an implementation in `IPlugin.ConfigureServices`.
+
+**Properties**
+
+- `string Id { get; }`
+  - Stable identifier. Entries placed in the group name it as their `Section`, and nested groups as their `Section`. It cannot be one of the `ServerNavigationSection` values, nor the id of a navigation entry.
+- `string Label { get; }`
+  - Text displayed as the group's title.
+- `string Icon { get; }`
+  - Optional LANCommander icon name.
+- `string Section { get; }`
+  - The section the group is placed in: one of `ServerNavigationSection`, except `Profile`, or the `Id` of another plugin group to nest it. Null places it in the plugin area at the end of the navigation.
+- `string After { get; }`
+  - The built-in entry in `Section` this group follows, as for `After`.
+- `int Order { get; }`
+  - Orders entries and groups placed at the same spot; ties are sorted by label.
+- `PluginAccessPolicy Access { get; }`
+  - Who may see this group, and so any of its entries. Defaults to administrators only.
 
 ### IServerProvider
 
@@ -1553,6 +1634,30 @@ Raised after a game version is saved, or an archive is linked to it.
 - `Guid GameId { get; init; }`
 - `string Version { get; init; }`
 
+### ImportSourceContext
+
+`class` — `LANCommander.Server.Plugins.ImportSourceContext`
+
+What an `IImportSourceExtension`'s component is given as its `Context` parameter: what is being imported, and how to hand the import back to the dialog.
+
+**Properties**
+
+- `ManifestType? ManifestType { get; }`
+  - The kind of record being imported, one of the extension's `SupportedTypes`. Null when the dialog wasn't opened for one kind in particular.
+- `Guid StorageLocationId { get; }`
+  - The archive storage location the administrator chose below the source, for an import the component runs itself. `Empty` means the default archive location.
+- `CancellationToken CancellationToken { get; }`
+  - Cancelled when the dialog closes; stop downloading or packaging then.
+
+**Methods**
+
+- `Task ImportPackageAsync(string packagePath, bool deleteWhenDone)`
+  - Hands the dialog an LCX package on the server's disk, which it reads and lists the records of for the administrator to choose from, as for an upload. A package that can't be read is reported and leaves the source shown.
+- `Task CompleteAsync(IReadOnlyList<string> warnings)`
+  - Tells the dialog the component has imported what it was asked to itself, so it shows the import as complete, with any warnings, e.g. records it skipped.
+- `Task CloseAsync()`
+  - Closes the dialog without importing anything.
+
 ### IssueCreatedEvent
 
 `record` — `LANCommander.Server.Plugins.IssueCreatedEvent`
@@ -1913,6 +2018,36 @@ A child record a package would carry.
   - Bytes of file the package would carry for it, such as an archive's; 0 for none.
 - `DateTime? UpdatedOn { get; init; }`
   - When it was last changed, or null for records that don't track it.
+
+### PageEmbed
+
+`record` — `LANCommander.Server.Plugins.PageEmbed`
+
+One embed of an `IPageEmbedExtension`'s kind, given to its component as the `Embed` parameter.
+
+**Properties**
+
+- `string Kind { get; init; }`
+  - The embed's kind, lower case.
+- `string Argument { get; init; }`
+  - What follows the colon, as written. Null when there is none.
+- `Guid? PageId { get; init; }`
+  - The page being shown. Null outside a page, such as in the site's header or footer.
+- `bool IsAdministrator { get; init; }`
+  - Whether the visitor is an administrator, e.g. to add a link to edit what is shown.
+
+### PageEmbedChoice
+
+`record` — `LANCommander.Server.Plugins.PageEmbedChoice`
+
+An argument the editor offers for an `IPageEmbedExtension`.
+
+**Properties**
+
+- `string Value { get; init; }`
+  - What is written after the colon: no whitespace or braces.
+- `string Label { get; init; }`
+  - What the author picks it by.
 
 ### PasswordCheckResult
 
@@ -2431,6 +2566,39 @@ A dedicated game server the LANCommander server runs and monitors.
 
 Special values for `After`. Any other value is the route of a built-in link, or a `ServerNavigationSection` naming a built-in group.
 
+### ServerNavigationGroup
+
+`class` — `LANCommander.Server.Plugins.ServerNavigationGroup`
+
+A ready-made `IServerNavigationGroupExtension`: services.AddSingleton\<IServerNavigationGroupExtension>(new ServerNavigationGroup \{ Id = "com.mycompany.myplugin", Label = "My Plugin", Icon = "Package", Section = ServerNavigationSection.Main, \});
+
+**Properties**
+
+- `string Id { get; init; }`
+- `string Label { get; init; }`
+- `string Icon { get; init; }`
+- `string Section { get; init; }`
+- `string After { get; init; }`
+- `int Order { get; init; }`
+- `PluginAccessPolicy Access { get; init; }`
+
+### ServerNavigationLink
+
+`class` — `LANCommander.Server.Plugins.ServerNavigationLink`
+
+A ready-made `IServerNavigationExtension`, so a plugin can register any number of navigation entries without writing a class for each: services.AddSingleton\<IServerNavigationExtension>(new ServerNavigationLink \{ Id = "com.mycompany.myplugin.catalog", Label = "Catalog", Href = "/Plugins/MyPlugin/Catalog", Section = "com.mycompany.myplugin", \});
+
+**Properties**
+
+- `string Id { get; init; }`
+- `string Label { get; init; }`
+- `string Href { get; init; }`
+- `string Icon { get; init; }`
+- `string Section { get; init; }`
+- `string After { get; init; }`
+- `int Order { get; init; }`
+- `PluginAccessPolicy Access { get; init; }`
+
 ### ServerNavigationSection
 
 `class` — `LANCommander.Server.Plugins.ServerNavigationSection`
@@ -2740,6 +2908,17 @@ The kinds of record that own actions, scripts and the other child records.
 | `Redistributable` = `1` |  |
 | `Tool` = `2` |  |
 | `Server` = `3` |  |
+
+### ServerDockPosition
+
+`enum` — `LANCommander.Server.Plugins.ServerDockPosition`
+
+The edge an `IServerDockExtension`'s bar is docked to.
+
+| Value | Description |
+| --- | --- |
+| `Top` = `0` | Along the top of the window, above the navigation and the page. |
+| `Bottom` = `1` | Along the bottom of the window, below the navigation and the page. |
 
 ### ServerEngineConsoleKind
 

@@ -12,6 +12,7 @@ using LANCommander.SDK.Plugins;
 using LANCommander.SDK.Plugins.Events;
 using LANCommander.SDK.Services;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Game = LANCommander.Launcher.Data.Models.Game;
 using Tool = LANCommander.Launcher.Data.Models.Tool;
 
@@ -19,9 +20,7 @@ namespace LANCommander.Launcher.Services
 {
     public class InstallService : BaseService
     {
-        private readonly GameService _gameService;
-        private readonly ToolService _toolService;
-        private readonly ImportService _importService;
+        private readonly IServiceScopeFactory _scopeFactory;
         private readonly GameClient _gameClient;
         private readonly RedistributableClient _redistributableClient;
         private readonly ToolClient _toolClient;
@@ -30,7 +29,20 @@ namespace LANCommander.Launcher.Services
 
         private Stopwatch Stopwatch { get; set; }
 
-        public ObservableCollection<IInstallQueueItem> Queue { get; set; }
+        public ObservableCollection<IInstallQueueItem> Queue { get; }
+
+        /// <summary>
+        /// A copy of <see cref="Queue"/> taken whenever it changes, for the SDK's progress callbacks. They run on download
+        /// threads, and enumerating the live collection there while the queue changes would throw mid-install.
+        /// </summary>
+        private IInstallQueueItem[] _queueSnapshot = [];
+
+        private readonly object _drainGate = new();
+        private Task _drain = Task.CompletedTask;
+        private bool _drainRequested;
+
+        /// <summary>Works through the queue; tests replace it to hold the queue mid-install.</summary>
+        internal Func<Task>? RunQueue { get; set; }
 
         public delegate Task OnProgressHandler(InstallProgress progress);
 
@@ -59,20 +71,41 @@ namespace LANCommander.Launcher.Services
         // installs and to fire a single notification once a whole group settles.
         private readonly HashSet<Guid> _pendingNotificationRoots = new();
 
+        // Games whose own install finished while redistributables queued for them were still
+        // outstanding. Their GameInstalled event is held until those redistributables settle.
+        private readonly Dictionary<Guid, Game> _pendingInstalledAnnouncements = new();
+
+        /// <summary>
+        /// The database services for one queue operation. The queue lives for the whole session while games are
+        /// uninstalled and edited in other scopes, so a context held for the session keeps serving what it saw
+        /// earlier and writes those values back on save. Each operation gets its own scope instead, disposed
+        /// before the queue moves to its next item.
+        /// </summary>
+        private sealed class QueueScope(IServiceScope scope) : IDisposable
+        {
+            private GameService? _games;
+            private ToolService? _tools;
+            private ImportService? _imports;
+
+            public GameService Games => _games ??= scope.ServiceProvider.GetRequiredService<GameService>();
+            public ToolService Tools => _tools ??= scope.ServiceProvider.GetRequiredService<ToolService>();
+            public ImportService Imports => _imports ??= scope.ServiceProvider.GetRequiredService<ImportService>();
+
+            public void Dispose() => scope.Dispose();
+        }
+
+        private QueueScope CreateQueueScope() => new(_scopeFactory.CreateScope());
+
         public InstallService(
             ILogger<InstallService> logger,
-            GameService gameService,
-            ToolService toolService,
-            ImportService importService,
+            IServiceScopeFactory scopeFactory,
             GameClient gameClient,
             RedistributableClient redistributableClient,
             ToolClient toolClient,
             MediaClient mediaClient,
             IPluginEventBus pluginEventBus) : base(logger)
         {
-            _gameService = gameService;
-            _toolService = toolService;
-            _importService = importService;
+            _scopeFactory = scopeFactory;
             _gameClient = gameClient;
             _redistributableClient = redistributableClient;
             _toolClient = toolClient;
@@ -80,12 +113,9 @@ namespace LANCommander.Launcher.Services
             _pluginEventBus = pluginEventBus;
 
             // Bridge existing lifecycle events to the plugin event bus so plugins can react without
-            // touching every internal call site.
-            OnInstallComplete += async game =>
-            {
-                await _pluginEventBus.PublishAsync(new GameInstalledEvent(game.Id, game.InstallDirectory ?? string.Empty));
-                await _gameClient.ReportLifecycleAsync(SDK.Models.LauncherEventType.GameInstalled, game.Id);
-            };
+            // touching every internal call site. A game isn't announced as installed until the
+            // redistributables queued for it have finished too.
+            OnInstallComplete += AnnounceInstalledWhenRedistributablesSettleAsync;
             OnInstallFail += async game =>
             {
                 await _pluginEventBus.PublishAsync(new GameInstallFailedEvent(game.Id, game.InstallDirectory));
@@ -100,7 +130,9 @@ namespace LANCommander.Launcher.Services
 
             Queue.CollectionChanged += (sender, e) =>
             {
-                OnQueueChanged?.Invoke();
+                Volatile.Write(ref _queueSnapshot, Queue.ToArray());
+
+                Raise(OnQueueChanged, h => h(), nameof(OnQueueChanged));
             };
 
             // Legacy progress forwarding — also update the service queue item
@@ -108,14 +140,14 @@ namespace LANCommander.Launcher.Services
             _gameClient.OnInstallProgressUpdate += (e) =>
             {
                 UpdateQueueItemFromProgress(e);
-                OnProgress?.Invoke(e);
+                Raise(OnProgress, h => h(e), nameof(OnProgress));
             };
 
             // Tool installs report byte progress the same way, keyed by the tool instead of a game
             _toolClient.OnInstallProgressUpdate += (e) =>
             {
                 UpdateQueueItemFromProgress(e);
-                OnProgress?.Invoke(e);
+                Raise(OnProgress, h => h(e), nameof(OnProgress));
             };
 
             // Redistributables are also installed/verified during game launch, outside the
@@ -129,7 +161,7 @@ namespace LANCommander.Launcher.Services
                 if (redistributableId == null)
                     return;
 
-                var queueItem = Queue.FirstOrDefault(i =>
+                var queueItem = FindQueued(i =>
                     i.Id == redistributableId &&
                     i.ItemType == InstallPlanItemType.Redistributable &&
                     i.State);
@@ -138,7 +170,7 @@ namespace LANCommander.Launcher.Services
                     return;
 
                 UpdateQueueItemFromProgress(e);
-                OnProgress?.Invoke(e);
+                Raise(OnProgress, h => h(e), nameof(OnProgress));
             };
 
             // New task-level progress forwarding
@@ -146,14 +178,25 @@ namespace LANCommander.Launcher.Services
             _toolClient.OnTaskProgress += OnSdkTaskProgress;
         }
 
-        private void UpdateQueueItemFromProgress(InstallProgress progress)
+        /// <summary>Finds a queue item from any thread, without touching the live collection.</summary>
+        private IInstallQueueItem? FindQueued(Predicate<IInstallQueueItem> match) =>
+            Array.Find(Volatile.Read(ref _queueSnapshot), match);
+
+        /// <summary>
+        /// The queue as of its last change, safe to read from any thread. The live <see cref="Queue"/> is changed by the
+        /// queue runner's threads, so reading it (enumerating, or indexing it twice) can throw or see two versions.
+        /// </summary>
+        public IReadOnlyList<IInstallQueueItem> QueueSnapshot => Volatile.Read(ref _queueSnapshot);
+
+        /// <summary>Called on SDK download threads.</summary>
+        internal void UpdateQueueItemFromProgress(InstallProgress progress)
         {
             var entityId = progress.Game?.Id ?? progress.Tool?.Id ?? progress.Redistributable?.Id;
 
             if (entityId == null)
                 return;
 
-            var queueItem = Queue.FirstOrDefault(i => i.Id == entityId);
+            var queueItem = FindQueued(i => i.Id == entityId);
 
             if (queueItem != null)
             {
@@ -169,10 +212,11 @@ namespace LANCommander.Launcher.Services
             }
         }
 
-        private void OnSdkTaskProgress(InstallTaskProgress taskProgress)
+        /// <summary>Called on SDK download threads.</summary>
+        internal void OnSdkTaskProgress(InstallTaskProgress taskProgress)
         {
             // Update the matching queue item's current task and progress
-            var queueItem = Queue.FirstOrDefault(i => i.Id == taskProgress.QueueItemId);
+            var queueItem = FindQueued(i => i.Id == taskProgress.QueueItemId);
 
             if (queueItem != null)
             {
@@ -186,8 +230,8 @@ namespace LANCommander.Launcher.Services
                 }
             }
 
-            OnTaskProgressUpdate?.Invoke(taskProgress);
-            OnQueueChanged?.Invoke();
+            Raise(OnTaskProgressUpdate, h => h(taskProgress), nameof(OnTaskProgressUpdate));
+            Raise(OnQueueChanged, h => h(), nameof(OnQueueChanged));
         }
 
         [Obsolete("Use Add(Game, string, Game[]) instead.")]
@@ -212,7 +256,10 @@ namespace LANCommander.Launcher.Services
             if (gameInfo.BaseGameId != Guid.Empty)
             {
                 Logger?.LogInformation("[InstallQueue] Add: Game {GameTitle} has BaseGameId={BaseGameId}, checking if base game needs install", gameInfo.Title, gameInfo.BaseGameId);
-                var baseGame = await _gameService.GetAsync(gameInfo.BaseGameId);
+                Game? baseGame;
+
+                using (var scope = CreateQueueScope())
+                    baseGame = await scope.Games.GetAsync(gameInfo.BaseGameId);
 
                 if (baseGame != null && !baseGame.Installed)
                 {
@@ -238,20 +285,21 @@ namespace LANCommander.Launcher.Services
                 gameInfo.Title, game.Id, addonIds?.Length ?? 0, toolIds?.Length ?? 0);
             var plan = await _gameClient.GenerateInstallPlanAsync(game.Id, installDirectory, addonIds, toolIds);
 
-            // Clear all non-active items for entities in the plan to avoid stale history
+            // Clear finished items for entities in the plan to avoid stale history. One still waiting stays: it can be
+            // a redistributable another game is waiting on, which the plan below then won't queue twice.
             try
             {
                 var planEntityIds = plan.Items.Select(i => i.EntityId).ToHashSet();
                 planEntityIds.Add(game.Id);
 
-                var staleItems = Queue.Where(i => !i.State && planEntityIds.Contains(i.Id)).ToList();
+                var staleItems = Queue.Where(i => i.Status.IsFinished() && planEntityIds.Contains(i.Id)).ToList();
 
                 foreach (var queueItem in staleItems)
                 {
                     Queue.Remove(queueItem);
                 }
 
-                OnQueueChanged?.Invoke();
+                Raise(OnQueueChanged, h => h(), nameof(OnQueueChanged));
             }
             catch (Exception ex)
             {
@@ -262,11 +310,27 @@ namespace LANCommander.Launcher.Services
                 plan.Items.Count,
                 string.Join(", ", plan.Items.OrderBy(i => i.Order).Select(i => $"[{i.Order}] {i.Type}:{i.Title} (id={i.EntityId}, depends={i.DependsOnId})")));
 
+            // A plan can cover more games than the one being added: an addon's plan carries its base game
+            // when that isn't installed yet. Each item has to be built from the game it belongs to, or the
+            // base game's install is queued under the addon's id and the addon itself is dropped as a duplicate.
+            var planGames = new Dictionary<Guid, SDK.Models.Game> { [gameInfo.Id] = gameInfo };
+
+            async Task<SDK.Models.Game?> GetPlanGameAsync(Guid id)
+            {
+                if (!planGames.TryGetValue(id, out var planGame))
+                {
+                    planGame = await _gameClient.GetAsync(id);
+                    planGames[id] = planGame;
+                }
+
+                return planGame;
+            }
+
             // Add each plan item to the queue
             foreach (var planItem in plan.Items.OrderBy(i => i.Order))
             {
                 // Skip if already queued
-                if (Queue.Any(i => i.Id == planItem.EntityId && i.Status.ValueIsIn(InstallStatus.Queued, InstallStatus.Starting, InstallStatus.Downloading, InstallStatus.VerifyingFiles)))
+                if (Queue.Any(i => i.Id == planItem.EntityId && !i.Status.IsFinished()))
                 {
                     Logger?.LogInformation("[InstallQueue] Add: Skipping plan item {Title} ({EntityId}), already in queue", planItem.Title, planItem.EntityId);
                     continue;
@@ -278,10 +342,22 @@ namespace LANCommander.Launcher.Services
                 {
                     case InstallPlanItemType.Game:
                     case InstallPlanItemType.Addon:
-                        var addonGame = planItem.Type == InstallPlanItemType.Addon
-                            ? await _gameClient.GetAsync(planItem.EntityId)
-                            : gameInfo;
-                        queueItem = new InstallQueueGame(planItem, addonGame);
+                        var itemGame = await GetPlanGameAsync(planItem.EntityId);
+
+                        if (itemGame == null)
+                        {
+                            Logger?.LogWarning("[InstallQueue] Add: Game {Title} ({EntityId}) could not be retrieved from the server, skipping", planItem.Title, planItem.EntityId);
+                            continue;
+                        }
+
+                        queueItem = new InstallQueueGame(planItem, itemGame);
+
+                        // A base game pulled into the plan only needs installing; the addon, tool and
+                        // update choices were made for the game being added
+                        var isPrerequisiteGame = planItem.Type == InstallPlanItemType.Game && planItem.EntityId != game.Id;
+
+                        if (isPrerequisiteGame)
+                            break;
 
                         if (addons != null && planItem.Type == InstallPlanItemType.Game)
                         {
@@ -304,7 +380,9 @@ namespace LANCommander.Launcher.Services
                         break;
 
                     case InstallPlanItemType.Redistributable:
-                        var redist = gameInfo.Redistributables?.FirstOrDefault(r => r.Id == planItem.EntityId);
+                        // Redistributables depend on the game that declares them, which may be a base game in the plan
+                        var redistOwner = planItem.DependsOnId is Guid ownerId ? await GetPlanGameAsync(ownerId) : gameInfo;
+                        var redist = redistOwner?.Redistributables?.FirstOrDefault(r => r.Id == planItem.EntityId);
                         if (redist == null)
                         {
                             Logger?.LogInformation("[InstallQueue] Add: Redistributable {EntityId} not found in game redistributables, skipping", planItem.EntityId);
@@ -343,7 +421,7 @@ namespace LANCommander.Launcher.Services
                 {
                     Logger?.LogInformation("[InstallQueue] Add: No active items, starting first queued item: {Title} ({Id})", firstItem.Title, firstItem.Id);
                     firstItem.Status = InstallStatus.Starting;
-                    await Next();
+                    StartQueue();
                 }
                 else
                 {
@@ -355,7 +433,7 @@ namespace LANCommander.Launcher.Services
                 Logger?.LogInformation("[InstallQueue] Add: Queue already has active items, not auto-starting");
             }
 
-            OnQueueChanged?.Invoke();
+            Raise(OnQueueChanged, h => h(), nameof(OnQueueChanged));
         }
 
         public async Task Add(SDK.Models.Tool tool, string installDirectory = "")
@@ -373,7 +451,7 @@ namespace LANCommander.Launcher.Services
                     Queue.Remove(queueItem);
                 }
 
-                OnQueueChanged?.Invoke();
+                Raise(OnQueueChanged, h => h(), nameof(OnQueueChanged));
             }
             catch (Exception ex)
             {
@@ -387,7 +465,7 @@ namespace LANCommander.Launcher.Services
 
             foreach (var planItem in plan.Items.OrderBy(i => i.Order))
             {
-                if (Queue.Any(i => i.Id == planItem.EntityId && i.Status.ValueIsIn(InstallStatus.Queued, InstallStatus.Starting, InstallStatus.Downloading, InstallStatus.VerifyingFiles)))
+                if (Queue.Any(i => i.Id == planItem.EntityId && !i.Status.IsFinished()))
                     continue;
 
                 var queueItem = new InstallQueueTool(planItem, toolInfo);
@@ -400,11 +478,11 @@ namespace LANCommander.Launcher.Services
                 if (firstItem != null)
                 {
                     firstItem.Status = InstallStatus.Starting;
-                    await Next();
+                    StartQueue();
                 }
             }
 
-            OnQueueChanged?.Invoke();
+            Raise(OnQueueChanged, h => h(), nameof(OnQueueChanged));
         }
 
         public void Remove(Guid id)
@@ -425,9 +503,45 @@ namespace LANCommander.Launcher.Services
             {
                 Logger?.LogTrace("Removing the item {Title} from the queue", queueItem.Title);
 
-                Queue.Remove(queueItem);
+                if (queueItem.Status == InstallStatus.Complete)
+                    Queue.Remove(queueItem);
+                else
+                    RemoveWithDependents(queueItem);
             }
         }
+
+        /// <summary>
+        /// Removes an item along with everything still waiting to install for it (its addons, redistributables and
+        /// tools, and theirs). Every way an item leaves the queue without finishing goes through here: the
+        /// queue treats a dependency that isn't queued as installed, so what waited on it would otherwise go in anyway.
+        /// </summary>
+        private void RemoveWithDependents(IInstallQueueItem queueItem)
+        {
+            Queue.Remove(queueItem);
+
+            if (Queue.Any(i => i.Id == queueItem.Id))
+                return;
+
+            var waiting = Queue
+                .Where(i => i.DependsOnId == queueItem.Id && i.Status.ValueIsIn(InstallStatus.Queued, InstallStatus.Starting))
+                .ToList();
+
+            foreach (var dependent in waiting)
+            {
+                Logger?.LogInformation("[InstallQueue] Removing {Title} ({Id}), which was waiting on {DependsOnTitle} ({DependsOnId})",
+                    dependent.Title, dependent.Id, queueItem.Title, queueItem.Id);
+
+                RemoveWithDependents(dependent);
+            }
+        }
+
+        /// <summary>
+        /// The queue is installing, updating or verifying this game, or something that installs into it.
+        /// Uninstalling now would delete files out from under it, and it would mark the game installed again
+        /// when it finishes. Queued items don't count: <see cref="ClearCompleted"/> drops them on uninstall.
+        /// </summary>
+        public bool IsWorkingOn(Guid gameId) =>
+            Queue.ToList().Any(i => i.State && (i.Id == gameId || i.DependsOnId == gameId));
 
         public void ClearCompleted(Guid gameId)
         {
@@ -436,31 +550,116 @@ namespace LANCommander.Launcher.Services
             foreach (var item in staleItems)
             {
                 Logger?.LogTrace("Clearing stale queue item {Title} ({Id}) for game {GameId}", item.Title, item.Id, gameId);
-                Queue.Remove(item);
+                RemoveWithDependents(item);
             }
 
             if (staleItems.Count > 0)
-                OnQueueChanged?.Invoke();
+                Raise(OnQueueChanged, h => h(), nameof(OnQueueChanged));
         }
 
+        /// <summary>
+        /// A canceled item leaves the queue rather than staying as a Canceled row, which nothing shows or clears. One
+        /// still waiting goes at once, with everything waiting on it; one under way is told to stop and leaves when
+        /// its install gives up. If it finishes first it stays Complete, as it is.
+        /// </summary>
         public async Task CancelInstallAsync(Guid queueItemId)
         {
-            var queueItem = Queue.FirstOrDefault(i => i.Id == queueItemId);
+            // The same id can be in the queue more than once; cancel the one still going
+            var items = Queue.Where(i => i.Id == queueItemId).ToList();
+            var queueItem = items.FirstOrDefault(i => i.State)
+                ?? items.FirstOrDefault(i => i.Status == InstallStatus.Queued)
+                ?? items.FirstOrDefault();
 
             if (queueItem == null)
                 return;
 
+            Logger?.LogTrace("Canceling install queue item {QueueItem}", queueItem.Title);
+
             await queueItem.CancellationToken.CancelAsync();
 
-            queueItem.Status = InstallStatus.Canceled;
+            if (queueItem.State)
+                return;
 
-            OnQueueChanged?.Invoke();
+            if (queueItem.Status == InstallStatus.Queued)
+                RemoveWithDependents(queueItem);
+            else
+                Remove(queueItem);
 
-            Logger?.LogTrace("Canceling install queue item {QueueItem}", queueItem.Title);
+            Raise(OnQueueChanged, h => h(), nameof(OnQueueChanged));
+        }
+
+        /// <summary>
+        /// Starts working through the queue without waiting for it, so adding a game returns once it is queued rather than
+        /// once every install ahead of and behind it is done. One run at a time: one already going picks the new items
+        /// up, and goes round again if asked while finishing.
+        /// </summary>
+        private void StartQueue()
+        {
+            TaskCompletionSource run;
+
+            lock (_drainGate)
+            {
+                _drainRequested = true;
+
+                if (!_drain.IsCompleted)
+                    return;
+
+                run = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                _drain = run.Task;
+            }
+
+            _ = DrainAsync(run);
+        }
+
+        private async Task DrainAsync(TaskCompletionSource run)
+        {
+            while (true)
+            {
+                lock (_drainGate)
+                {
+                    if (!_drainRequested)
+                    {
+                        run.SetResult();
+                        return;
+                    }
+
+                    _drainRequested = false;
+                }
+
+                try
+                {
+                    await (RunQueue ?? Next)();
+                }
+                catch (Exception ex)
+                {
+                    Logger?.LogError(ex, "[InstallQueue] Working through the queue failed");
+                }
+            }
+        }
+
+        private Task CurrentDrain
+        {
+            get
+            {
+                lock (_drainGate)
+                    return _drain;
+            }
+        }
+
+        /// <summary>Completes once the queue has nothing left to work on (for the command line, which waits for its install).</summary>
+        public async Task WhenIdleAsync()
+        {
+            Task drain;
+
+            while (!(drain = CurrentDrain).IsCompleted)
+                await drain;
         }
 
         public async Task Next()
         {
+            // Every finished item passes through here, so announce any game whose redistributables just settled
+            await AnnounceSettledInstallsAsync();
+
             Logger?.LogInformation("[InstallQueue] Next: Evaluating queue. Total items: {Count}, statuses: {Statuses}",
                 Queue.Count,
                 string.Join(", ", Queue.Select(i => $"{i.Title}({i.Status}, type={i.ItemType}, depends={i.DependsOnId})")));
@@ -471,10 +670,25 @@ namespace LANCommander.Launcher.Services
 
             foreach (var candidate in pendingItems)
             {
+                if (!Queue.Contains(candidate))
+                    continue;
+
                 // Check dependency — skip items whose dependency hasn't completed
                 if (candidate.DependsOnId.HasValue)
                 {
-                    var dependency = Queue.FirstOrDefault(i => i.Id == candidate.DependsOnId.Value);
+                    var entries = Queue.Where(i => i.Id == candidate.DependsOnId.Value).ToList();
+                    var dependency = entries.FirstOrDefault(i => !i.Status.IsFinished())
+                        ?? entries.LastOrDefault();
+
+                    if (dependency != null && dependency.Status.ValueIsIn(InstallStatus.Failed, InstallStatus.Canceled))
+                    {
+                        Logger?.LogInformation("[InstallQueue] Next: Dropping {Title} ({Id}): {DepTitle} ({DepId}) did not install",
+                            candidate.Title, candidate.Id, dependency.Title, dependency.Id);
+
+                        RemoveWithDependents(candidate);
+                        Raise(OnQueueChanged, h => h(), nameof(OnQueueChanged));
+                        continue;
+                    }
 
                     if (dependency != null && dependency.Status != InstallStatus.Complete)
                     {
@@ -485,7 +699,7 @@ namespace LANCommander.Launcher.Services
 
                     if (dependency == null)
                     {
-                        Logger?.LogInformation("[InstallQueue] Next: {Title} ({Id}) depends on {DependsOnId} but dependency not in queue (assumed complete)",
+                        Logger?.LogInformation("[InstallQueue] Next: {Title} ({Id}) depends on {DependsOnId}, which is not queued: already installed, or finished and cleared",
                             candidate.Title, candidate.Id, candidate.DependsOnId.Value);
                     }
                 }
@@ -518,6 +732,50 @@ namespace LANCommander.Launcher.Services
             // batch-complete notification for any tracked root whose entire group has
             // finished.
             await NotifySettledGroups();
+        }
+
+        private bool HasOutstandingRedistributables(Guid gameId)
+            => Queue.Any(i => i.ItemType == InstallPlanItemType.Redistributable
+                && i.DependsOnId == gameId
+                && !i.Status.IsFinished());
+
+        private Task AnnounceInstalledWhenRedistributablesSettleAsync(Game game)
+        {
+            if (HasOutstandingRedistributables(game.Id))
+            {
+                Logger?.LogInformation("[InstallQueue] Holding installed event for {Title} ({Id}) until its redistributables finish", game.Title, game.Id);
+                _pendingInstalledAnnouncements[game.Id] = game;
+
+                return Task.CompletedTask;
+            }
+
+            return AnnounceInstalledAsync(game);
+        }
+
+        private async Task AnnounceSettledInstallsAsync()
+        {
+            foreach (var (gameId, game) in _pendingInstalledAnnouncements.ToList())
+            {
+                if (HasOutstandingRedistributables(gameId))
+                    continue;
+
+                _pendingInstalledAnnouncements.Remove(gameId);
+
+                try
+                {
+                    await AnnounceInstalledAsync(game);
+                }
+                catch (Exception ex)
+                {
+                    Logger?.LogWarning(ex, "Could not announce install of {Title} ({Id})", game.Title, game.Id);
+                }
+            }
+        }
+
+        private async Task AnnounceInstalledAsync(Game game)
+        {
+            await _pluginEventBus.PublishAsync(new GameInstalledEvent(game.Id, game.InstallDirectory ?? string.Empty));
+            await _gameClient.ReportLifecycleAsync(SDK.Models.LauncherEventType.GameInstalled, game.Id);
         }
 
         // Walks the DependsOnId chain up to the root install item (the base game with no
@@ -556,28 +814,46 @@ namespace LANCommander.Launcher.Services
                 }
 
                 var allTerminal = groupItems.All(i =>
-                    i.Status.ValueIsIn(InstallStatus.Complete, InstallStatus.Failed, InstallStatus.Canceled));
+                    i.Status.IsFinished());
 
                 var rootItem = groupItems.FirstOrDefault(i => i.Id == rootId);
 
-                // Wait until everything in the group has settled, and only announce
-                // completion when the base game itself actually installed.
-                if (!allTerminal || rootItem == null || rootItem.Status != InstallStatus.Complete)
+                if (!allTerminal)
                     continue;
 
                 _pendingNotificationRoots.Remove(rootId);
 
-                var rootGame = await _gameService.GetAsync(rootId);
+                if (rootItem == null || rootItem.Status != InstallStatus.Complete)
+                {
+                    Logger?.LogInformation("[InstallQueue] NotifySettledGroups: Batch for {RootId} settled without its game installing ({Status}), not announcing",
+                        rootId, rootItem?.Status.ToString() ?? "removed");
+                    continue;
+                }
+
+                Game? rootGame;
+
+                using (var scope = CreateQueueScope())
+                    rootGame = await scope.Games.GetAsync(rootId);
 
                 if (rootGame != null)
                 {
                     Logger?.LogInformation("[InstallQueue] NotifySettledGroups: Install batch complete for {Title} ({Id}), firing notification", rootGame.Title, rootGame.Id);
-                    OnInstallQueueComplete?.Invoke(rootGame);
+                    Raise(OnInstallQueueComplete, h => h(rootGame), nameof(OnInstallQueueComplete));
                 }
             }
         }
 
         private async Task Next(InstallQueueGame queueItem)
+        {
+            // The item's scope ends before the queue moves on, so no context outlives the item it served
+            using (var scope = CreateQueueScope())
+                await ProcessAsync(queueItem, scope);
+
+            // Whatever became of this item, the rest of the queue still has to run
+            await Next();
+        }
+
+        private async Task ProcessAsync(InstallQueueGame queueItem, QueueScope scope)
         {
             Logger?.LogInformation("[InstallQueue] Next(Game): Processing game queue item {Title} ({Id}), itemType={ItemType}, installDir={InstallDir}, taskCount={TaskCount}",
                 queueItem.Title, queueItem.Id, queueItem.ItemType, queueItem.InstallDirectory, queueItem.Tasks?.Count ?? 0);
@@ -587,7 +863,7 @@ namespace LANCommander.Launcher.Services
 
             try
             {
-                localGame = await _gameService.GetAsync(queueItem.Id);
+                localGame = await scope.Games.GetAsync(queueItem.Id);
                 remoteGame = await _gameClient.GetAsync(queueItem.Id);
 
                 Logger?.LogInformation("[InstallQueue] Next(Game): localGame={LocalFound}, remoteGame={RemoteFound}, localInstalled={Installed}",
@@ -597,14 +873,14 @@ namespace LANCommander.Launcher.Services
                 {
                     Logger?.LogInformation("[InstallQueue] Next(Game): Game {Id} does not exist in local database, importing", queueItem.Id);
 
-                    await _importService.ImportGameAsync(queueItem.Id);
-                    localGame = await _gameService.GetAsync(queueItem.Id);
+                    await scope.Imports.ImportGameAsync(queueItem.Id);
+                    localGame = await scope.Games.GetAsync(queueItem.Id);
 
                     if (localGame == null)
                     {
                         Logger?.LogError("[InstallQueue] Next(Game): Game {Id} could not be imported, skipping", queueItem.Id);
-                        Remove(queueItem);
-                        OnQueueChanged?.Invoke();
+                        RemoveWithDependents(queueItem);
+                        Raise(OnQueueChanged, h => h(), nameof(OnQueueChanged));
                         return;
                     }
                 }
@@ -613,15 +889,13 @@ namespace LANCommander.Launcher.Services
                 {
                     Logger?.LogInformation("[InstallQueue] Next(Game): Game {Id} info could not be retrieved from the server", queueItem.Id);
 
-                    queueItem.Status = InstallStatus.Failed;
-                    OnQueueChanged?.Invoke();
+                    Fail(queueItem, localGame);
                     return;
                 }
 
                 if (queueItem.TargetVersion != null)
                 {
-                    await SwitchToVersion(queueItem, localGame, remoteGame);
-                    await Next();
+                    await SwitchToVersion(queueItem, localGame, remoteGame, scope);
                     return;
                 }
 
@@ -631,16 +905,18 @@ namespace LANCommander.Launcher.Services
                 {
                     // Check if this is an update (versions differ). A game with automatic updates off
                     // stays on its version; only an explicit version switch moves it.
+                    // The queue item's version is its newest archive's label, so it's only a hint when the
+                    // installed and offered versions can't be compared by id.
                     var isUpdate = localGame.AutoUpdate
                         && (queueItem.IsUpdate
-                            || (!string.IsNullOrWhiteSpace(localGame.LatestVersion)
-                                && localGame.InstalledVersion != localGame.LatestVersion)
-                            || (!string.IsNullOrWhiteSpace(queueItem.Version)
+                            || !localGame.IsOnLatestVersion()
+                            || (localGame.LatestVersionId == null
+                                && !string.IsNullOrWhiteSpace(queueItem.Version)
                                 && queueItem.Version != localGame.InstalledVersion));
 
                     if (isUpdate)
                     {
-                        await Update(queueItem, localGame, remoteGame);
+                        await Update(queueItem, localGame, remoteGame, scope);
                     }
                     else
                     {
@@ -674,7 +950,7 @@ namespace LANCommander.Launcher.Services
                             // via their own queue items, so we only handle removal here. Tool install
                             // state is tracked per game, so this only affects this game's copy.
                             var selectedToolIds = queueItem.ToolIds ?? [];
-                            var installedTools = await _toolService.GetInstalledToolsForGameAsync(localGame.Id);
+                            var installedTools = await scope.Tools.GetInstalledToolsForGameAsync(localGame.Id);
 
                             foreach (var gameTool in installedTools.Where(gt => !selectedToolIds.Contains(gt.ToolId)))
                             {
@@ -682,7 +958,7 @@ namespace LANCommander.Launcher.Services
                                 {
                                     await _toolClient.UninstallAsync(localGame.InstallDirectory, gameTool.ToolId);
 
-                                    await _toolService.SetToolUninstalledAsync(localGame.Id, gameTool.ToolId);
+                                    await scope.Tools.SetToolUninstalledAsync(localGame.Id, gameTool.ToolId);
                                 }
                                 catch (Exception ex)
                                 {
@@ -690,46 +966,119 @@ namespace LANCommander.Launcher.Services
                                 }
                             }
 
+                            // A fresh scope hasn't loaded the addons, and their install state is set here
+                            await scope.Games.LoadDependentGamesAsync(localGame);
+
                             UpdateGameState(queueItem, localGame, localGame.InstallDirectory);
                             UpdateAddonStates(queueItem, localGame);
-                            await _gameService.UpdateAsync(localGame);
+                            await scope.Games.UpdateAsync(localGame);
 
                             queueItem.Status = InstallStatus.Complete;
-                            OnQueueChanged?.Invoke();
-                            OnInstallComplete?.Invoke(localGame);
+                            Raise(OnQueueChanged, h => h(), nameof(OnQueueChanged));
+                            Raise(OnInstallComplete, h => h(localGame), nameof(OnInstallComplete));
                         }
                         else
                         {
-                            await Move(queueItem, localGame, remoteGame);
+                            await Move(queueItem, localGame, remoteGame, scope);
                         }
                     }
 
-                    await Next();
+                    return;
                 }
-                else
-                {
-                    await Install(queueItem, localGame, remoteGame);
-                }
+
+                await Install(queueItem, localGame, remoteGame, scope);
             }
             catch (Exception ex)
             {
                 Logger?.LogError(ex, "An unknown error occured while trying to process game {GameTitle} ({GameId})", queueItem.Title, queueItem.Id);
 
-                queueItem.Status = InstallStatus.Failed;
-                OnQueueChanged?.Invoke();
-
-                await Next();
+                // Also where a failed move ends up
+                Fail(queueItem, localGame);
             }
         }
 
+        /// <summary>
+        /// Calls each handler of a <see cref="Task"/>-returning event in turn without waiting on it, as the install carries
+        /// on, and logs whatever one throws, straight away or later. Invoking the event directly ran handlers only up to
+        /// the first that threw (the exception then landing in the install, which had already finished) and dropped the
+        /// tasks of all but the last, so their failures went unseen.
+        /// </summary>
+        private void Raise<THandler>(THandler? handlers, Func<THandler, Task> invoke, string eventName) where THandler : Delegate
+        {
+            if (handlers == null)
+                return;
+
+            foreach (var handler in handlers.GetInvocationList().Cast<THandler>())
+            {
+                Task task;
+
+                try
+                {
+                    task = invoke(handler) ?? Task.CompletedTask;
+                }
+                catch (Exception ex)
+                {
+                    Logger?.LogError(ex, "[InstallQueue] A {Event} handler failed", eventName);
+                    continue;
+                }
+
+                if (!task.IsCompletedSuccessfully)
+                    _ = ObserveAsync(task, eventName);
+            }
+        }
+
+        private async Task ObserveAsync(Task task, string eventName)
+        {
+            try
+            {
+                await task;
+            }
+            catch (Exception ex)
+            {
+                Logger?.LogError(ex, "[InstallQueue] A {Event} handler failed", eventName);
+            }
+        }
+
+        /// <summary>
+        /// Marks a game's queue item failed and reports it, which is what notifies the player and turns the taskbar
+        /// red. A failure before the game was loaded locally is reported with what the queue item knows of it.
+        /// </summary>
+        private void Fail(InstallQueueGame queueItem, Game? localGame)
+        {
+            queueItem.Status = InstallStatus.Failed;
+            Raise(OnQueueChanged, h => h(), nameof(OnQueueChanged));
+
+            var failedGame = localGame ?? new Game
+            {
+                Id = queueItem.Id,
+                Title = queueItem.Title,
+                InstallDirectory = queueItem.InstallDirectory,
+            };
+
+            Raise(OnInstallFail, h => h(failedGame), nameof(OnInstallFail));
+        }
+
         private async Task Next(InstallQueueTool queueItem)
+        {
+            using (var scope = CreateQueueScope())
+                await ProcessAsync(queueItem, scope);
+
+            // Whatever became of this item, the rest of the queue still has to run
+            await Next();
+        }
+
+        /// <summary>
+        /// Every path leaves the item finished (Complete or Failed) or out of the queue, never Queued or Starting:
+        /// a Starting item counts as active and would stop later additions from starting the queue.
+        /// </summary>
+        private async Task ProcessAsync(InstallQueueTool queueItem, QueueScope scope)
         {
             Tool localTool = null;
             SDK.Models.Tool remoteTool = null;
 
             try
             {
-                localTool = await _toolService.GetAsync(queueItem.Id);
+                localTool = await scope.Tools.GetAsync(queueItem.Id);
                 remoteTool = await _toolClient.GetAsync(queueItem.Id);
 
                 if (remoteTool == null)
@@ -737,7 +1086,7 @@ namespace LANCommander.Launcher.Services
                     Logger?.LogError("Tool info could not be retrieved from the server");
 
                     queueItem.Status = InstallStatus.Failed;
-                    OnQueueChanged?.Invoke();
+                    Raise(OnQueueChanged, h => h(), nameof(OnQueueChanged));
                     return;
                 }
 
@@ -745,27 +1094,39 @@ namespace LANCommander.Launcher.Services
                 {
                     Logger?.LogError("Tool does not exist in local database, importing");
 
-                    await _importService.ImportToolAsync(queueItem.Id);
+                    await scope.Imports.ImportToolAsync(queueItem.Id);
 
-                    await Next(queueItem);
+                    localTool = await scope.Tools.GetAsync(queueItem.Id);
 
-                    return;
+                    if (localTool == null)
+                    {
+                        Logger?.LogError("Tool {Id} could not be imported, skipping", queueItem.Id);
+
+                        queueItem.Status = InstallStatus.Failed;
+                        Raise(OnQueueChanged, h => h(), nameof(OnQueueChanged));
+                        return;
+                    }
                 }
 
                 var alreadyInstalled = queueItem.DependsOnId.HasValue
-                    && await _toolService.IsToolInstalledForGameAsync(queueItem.DependsOnId.Value, localTool.Id);
+                    && await scope.Tools.IsToolInstalledForGameAsync(queueItem.DependsOnId.Value, localTool.Id);
 
                 if (alreadyInstalled)
                 {
-                    // Modify — currently no-op
+                    // Nothing to do: the game already has this tool
+                    queueItem.Status = InstallStatus.Complete;
+                    Raise(OnQueueChanged, h => h(), nameof(OnQueueChanged));
+                    return;
                 }
-                else
-                {
-                    await Install(queueItem, localTool, remoteTool);
-                }
+
+                await Install(queueItem, localTool, remoteTool, scope);
             }
-            catch
+            catch (Exception ex)
             {
+                Logger?.LogError(ex, "An unknown error occurred while trying to process tool {ToolName} ({ToolId})", queueItem.Title, queueItem.Id);
+
+                queueItem.Status = InstallStatus.Failed;
+                Raise(OnQueueChanged, h => h(), nameof(OnQueueChanged));
             }
         }
 
@@ -780,11 +1141,18 @@ namespace LANCommander.Launcher.Services
             }
             catch (Exception ex)
             {
+                // Left Downloading it would count as active and stop later additions from starting the queue
                 Logger?.LogError(ex, "An error occurred while installing redistributable {Title}", queueItem.Title);
+
+                queueItem.Status = InstallStatus.Failed;
+                Raise(OnQueueChanged, h => h(), nameof(OnQueueChanged));
             }
+
+            // Outside the try: a failure further down the queue isn't this redistributable's, and mustn't stop it
+            await Next();
         }
 
-        public async Task Install(InstallQueueGame currentItem, Game localGame, SDK.Models.Game remoteGame)
+        private async Task Install(InstallQueueGame currentItem, Game localGame, SDK.Models.Game remoteGame, QueueScope scope)
         {
             using (var operation = Logger.BeginOperation("Installing game {GameTitle} ({GameId})", localGame.Title, localGame.Id))
             {
@@ -794,7 +1162,7 @@ namespace LANCommander.Launcher.Services
                     string.Join(", ", (currentItem.Tasks ?? []).Select(t => $"{t.Type}:{t.Title}")));
 
                 currentItem.Status = InstallStatus.Downloading;
-                OnQueueChanged?.Invoke();
+                Raise(OnQueueChanged, h => h(), nameof(OnQueueChanged));
 
                 await _pluginEventBus.PublishAsync(new GameInstallingEvent(localGame.Id, currentItem.InstallDirectory));
 
@@ -818,28 +1186,24 @@ namespace LANCommander.Launcher.Services
 
                     UpdateGameState(currentItem, localGame, result.InstallDirectory);
                 }
-                catch (InstallCanceledException ex)
+                // A cancel between install tasks surfaces as a plain OperationCanceledException
+                catch (Exception ex) when (ex is InstallCanceledException
+                    || (ex is OperationCanceledException && currentItem.CancellationToken.IsCancellationRequested))
                 {
-                    Logger?.LogError("Install canceled, removing from queue");
-                    Queue.Remove(currentItem);
+                    Logger?.LogError("Install canceled, removing it and the items queued for it");
+                    RemoveWithDependents(currentItem);
                     return;
                 }
                 catch (InstallException ex)
                 {
                     Logger?.LogError(ex, "An error occurred during install, removing from queue");
-                    currentItem.Status = InstallStatus.Failed;
-                    OnQueueChanged?.Invoke();
-                    OnInstallFail?.Invoke(localGame);
-                    await Next();
+                    Fail(currentItem, localGame);
                     return;
                 }
                 catch (Exception ex)
                 {
                     Logger?.LogError(ex, "An unknown error occurred during install, removing from queue");
-                    currentItem.Status = InstallStatus.Failed;
-                    OnQueueChanged?.Invoke();
-                    OnInstallFail?.Invoke(localGame);
-                    await Next();
+                    Fail(currentItem, localGame);
                     return;
                 }
 
@@ -876,26 +1240,27 @@ namespace LANCommander.Launcher.Services
 
                 try
                 {
-                    await _gameService.UpdateAsync(localGame);
+                    await scope.Games.UpdateAsync(localGame);
                 }
                 catch (Exception ex)
                 {
                     Logger?.LogError(ex, "An unknown error occurred while trying to write changes to the database after install of game {GameTitle} ({GameId})", localGame.Title, localGame.Id);
                 }
 
-                OnQueueChanged?.Invoke();
+                Raise(OnQueueChanged, h => h(), nameof(OnQueueChanged));
 
                 Logger?.LogTrace("Install of game {GameTitle} ({GameId}) complete!", localGame.Title, localGame.Id);
 
-                OnInstallComplete?.Invoke(localGame);
+                // The update check answered for the install this replaced
+                GameUpdates.Forget(localGame.Id);
+
+                Raise(OnInstallComplete, h => h(localGame), nameof(OnInstallComplete));
 
                 operation.Complete();
             }
-
-            await Next();
         }
 
-        public async Task Update(InstallQueueGame currentItem, Game localGame, SDK.Models.Game remoteGame)
+        private async Task Update(InstallQueueGame currentItem, Game localGame, SDK.Models.Game remoteGame, QueueScope scope)
         {
             using (var operation = Logger.BeginOperation("Updating game {GameTitle} ({GameId})", localGame.Title, localGame.Id))
             {
@@ -903,7 +1268,7 @@ namespace LANCommander.Launcher.Services
                     currentItem.Title, currentItem.Id, localGame.InstalledVersion, localGame.LatestVersion);
 
                 currentItem.Status = InstallStatus.Downloading;
-                OnQueueChanged?.Invoke();
+                Raise(OnQueueChanged, h => h(), nameof(OnQueueChanged));
 
                 try
                 {
@@ -938,15 +1303,18 @@ namespace LANCommander.Launcher.Services
                             // Update version in local DB after each archive
                             localGame.InstalledVersion = archiveVersion?.Version ?? archive.Version;
                             localGame.InstalledVersionId = archiveVersion?.Id;
-                            await _gameService.UpdateAsync(localGame);
+                            await scope.Games.UpdateAsync(localGame);
 
                             Logger?.LogInformation("[InstallQueue] Update(Game): Applied version {Version}, updated InstalledVersion in DB", archive.Version);
                         }
 
                         // Re-import game metadata (scripts, metadata changes)
                         Logger?.LogInformation("[InstallQueue] Update(Game): Re-importing game metadata for {Title} ({Id})", currentItem.Title, currentItem.Id);
-                        await _importService.ImportGameAsync(localGame.Id);
-                        localGame = await _gameService.GetAsync(localGame.Id);
+                        await scope.Imports.ImportGameAsync(localGame.Id);
+
+                        // The import saved through its own scope; reload so the saves below don't write this
+                        // scope's stale copy (old LatestVersion/LatestVersionId) back over it
+                        localGame = await scope.Games.ReloadAsync(localGame);
 
                         // Move the install's config (manifest, scripts, redistributables) to the latest
                         // version. A newer version without an archive is a config-only update.
@@ -968,7 +1336,7 @@ namespace LANCommander.Launcher.Services
                                 ? latestVersion.Version
                                 : localGame.LatestVersion;
                             localGame.InstalledVersionId = latestVersion?.Id ?? localGame.InstalledVersionId;
-                            await _gameService.UpdateAsync(localGame);
+                            await scope.Games.UpdateAsync(localGame);
 
                             Logger?.LogInformation("[InstallQueue] Update(Game): Converged InstalledVersion to latest version {LatestVersion} for {Title}",
                                 localGame.InstalledVersion, currentItem.Title);
@@ -988,23 +1356,19 @@ namespace LANCommander.Launcher.Services
                 catch (InstallCanceledException)
                 {
                     Logger?.LogError("Update canceled, removing from queue");
-                    Queue.Remove(currentItem);
+                    RemoveWithDependents(currentItem);
                     return;
                 }
                 catch (InstallException ex)
                 {
                     Logger?.LogError(ex, "An error occurred during update, removing from queue");
-                    currentItem.Status = InstallStatus.Failed;
-                    OnQueueChanged?.Invoke();
-                    OnInstallFail?.Invoke(localGame);
+                    Fail(currentItem, localGame);
                     return;
                 }
                 catch (Exception ex)
                 {
                     Logger?.LogError(ex, "An unknown error occurred during update");
-                    currentItem.Status = InstallStatus.Failed;
-                    OnQueueChanged?.Invoke();
-                    OnInstallFail?.Invoke(localGame);
+                    Fail(currentItem, localGame);
                     return;
                 }
 
@@ -1015,27 +1379,30 @@ namespace LANCommander.Launcher.Services
 
                 try
                 {
-                    await _gameService.UpdateAsync(localGame);
+                    await scope.Games.UpdateAsync(localGame);
                 }
                 catch (Exception ex)
                 {
                     Logger?.LogError(ex, "An error occurred while trying to write changes to the database after update of game {GameTitle} ({GameId})", localGame.Title, localGame.Id);
                 }
 
-                OnQueueChanged?.Invoke();
+                Raise(OnQueueChanged, h => h(), nameof(OnQueueChanged));
 
                 Logger?.LogTrace("Update of game {GameTitle} ({GameId}) complete!", localGame.Title, localGame.Id);
 
-                OnInstallComplete?.Invoke(localGame);
+                // The update check answered for the install this replaced
+                GameUpdates.Forget(localGame.Id);
+
+                Raise(OnInstallComplete, h => h(localGame), nameof(OnInstallComplete));
 
                 operation.Complete();
             }
         }
 
-        /// <summary>Whether the game already has a queue item that is waiting or in progress.</summary>
+        /// <summary>Whether the game already has a queue item that is waiting or under way (moving and running scripts included).</summary>
         public bool IsActive(Guid gameId)
             => Queue.Any(i => i.Id == gameId
-                && i.Status.ValueIsIn(InstallStatus.Queued, InstallStatus.Starting, InstallStatus.Downloading, InstallStatus.VerifyingFiles));
+                && !i.Status.IsFinished());
 
         /// <summary>
         /// Queues an explicit install/rollback of an already-installed game to a specific version.
@@ -1060,7 +1427,7 @@ namespace LANCommander.Launcher.Services
                 throw new InstallException($"Could not fetch game info for game {localGame.Id}");
 
             // Drop any settled (non-active) history for this game so the switch shows as a fresh item.
-            var staleItems = Queue.Where(i => !i.State && i.Id == localGame.Id).ToList();
+            var staleItems = Queue.Where(i => i.Status.IsFinished() && i.Id == localGame.Id).ToList();
 
             foreach (var staleItem in staleItems)
                 Queue.Remove(staleItem);
@@ -1091,10 +1458,10 @@ namespace LANCommander.Launcher.Services
             if (!Queue.Any(i => i.State))
             {
                 queueItem.Status = InstallStatus.Starting;
-                await Next();
+                StartQueue();
             }
 
-            OnQueueChanged?.Invoke();
+            Raise(OnQueueChanged, h => h(), nameof(OnQueueChanged));
         }
 
         /// <summary>
@@ -1103,7 +1470,7 @@ namespace LANCommander.Launcher.Services
         /// and scripts so on-disk config matches the chosen version. Updates the local
         /// InstalledVersion. Cancellable via the queue item's cancellation token.
         /// </summary>
-        private async Task SwitchToVersion(InstallQueueGame currentItem, Game localGame, SDK.Models.Game remoteGame)
+        private async Task SwitchToVersion(InstallQueueGame currentItem, Game localGame, SDK.Models.Game remoteGame, QueueScope scope)
         {
             var version = currentItem.TargetVersion;
 
@@ -1113,7 +1480,7 @@ namespace LANCommander.Launcher.Services
                     localGame.Title, localGame.Id, localGame.InstalledVersion, version.Version, version.ArchiveId);
 
                 currentItem.Status = InstallStatus.Downloading;
-                OnQueueChanged?.Invoke();
+                Raise(OnQueueChanged, h => h(), nameof(OnQueueChanged));
 
                 try
                 {
@@ -1142,28 +1509,24 @@ namespace LANCommander.Launcher.Services
                     if (isRollback)
                         localGame.AutoUpdate = false;
 
-                    await _gameService.UpdateAsync(localGame);
+                    await scope.Games.UpdateAsync(localGame);
                 }
                 catch (InstallCanceledException)
                 {
                     Logger?.LogError("Version switch canceled, removing from queue");
-                    Queue.Remove(currentItem);
+                    RemoveWithDependents(currentItem);
                     return;
                 }
                 catch (InstallException ex)
                 {
                     Logger?.LogError(ex, "An error occurred during version switch");
-                    currentItem.Status = InstallStatus.Failed;
-                    OnQueueChanged?.Invoke();
-                    OnInstallFail?.Invoke(localGame);
+                    Fail(currentItem, localGame);
                     return;
                 }
                 catch (Exception ex)
                 {
                     Logger?.LogError(ex, "An unknown error occurred during version switch");
-                    currentItem.Status = InstallStatus.Failed;
-                    OnQueueChanged?.Invoke();
-                    OnInstallFail?.Invoke(localGame);
+                    Fail(currentItem, localGame);
                     return;
                 }
 
@@ -1172,23 +1535,26 @@ namespace LANCommander.Launcher.Services
                 currentItem.Progress = 1;
                 currentItem.BytesDownloaded = currentItem.TotalBytes;
 
-                OnQueueChanged?.Invoke();
+                Raise(OnQueueChanged, h => h(), nameof(OnQueueChanged));
 
                 Logger?.LogInformation("[InstallQueue] SwitchToVersion: Completed switch of {Title} ({Id}) to version {Version}",
                     localGame.Title, localGame.Id, version.Version);
 
-                OnInstallComplete?.Invoke(localGame);
+                // The update check answered for the install this replaced
+                GameUpdates.Forget(localGame.Id);
+
+                Raise(OnInstallComplete, h => h(localGame), nameof(OnInstallComplete));
 
                 operation.Complete();
             }
         }
 
-        public async Task Install(InstallQueueTool currentItem, Tool localTool, SDK.Models.Tool remoteTool)
+        private async Task Install(InstallQueueTool currentItem, Tool localTool, SDK.Models.Tool remoteTool, QueueScope scope)
         {
             using (var operation = Logger.BeginOperation("Installing tool {ToolName} ({ToolId})", localTool.Name, localTool.Id))
             {
                 currentItem.Status = InstallStatus.Downloading;
-                OnQueueChanged?.Invoke();
+                Raise(OnQueueChanged, h => h(), nameof(OnQueueChanged));
 
                 string toolInstallDirectory = null;
 
@@ -1210,19 +1576,19 @@ namespace LANCommander.Launcher.Services
                 catch (InstallCanceledException ex)
                 {
                     Logger?.LogError("Install canceled, removing from queue");
-                    Queue.Remove(currentItem);
+                    RemoveWithDependents(currentItem);
                     return;
                 }
                 catch (InstallException ex)
                 {
                     Logger?.LogError(ex, "An error occurred during install, removing from queue");
-                    Queue.Remove(currentItem);
+                    RemoveWithDependents(currentItem);
                     return;
                 }
                 catch (Exception ex)
                 {
                     Logger.LogError(ex, "An unknown error occurred during install, removing from queue");
-                    Queue.Remove(currentItem);
+                    RemoveWithDependents(currentItem);
                     return;
                 }
 
@@ -1236,7 +1602,7 @@ namespace LANCommander.Launcher.Services
                     // Install state is tracked per game because a tool can be shared by several
                     // games and is installed into each game's own directory.
                     if (currentItem.DependsOnId.HasValue)
-                        await _toolService.SetToolInstalledAsync(currentItem.DependsOnId.Value, localTool.Id, toolInstallDirectory, currentItem.Version);
+                        await scope.Tools.SetToolInstalledAsync(currentItem.DependsOnId.Value, localTool.Id, toolInstallDirectory, currentItem.Version);
                     else
                         Logger?.LogWarning("Tool {ToolName} ({ToolId}) was installed without an associated game; install state not recorded", localTool.Name, localTool.Id);
                 }
@@ -1245,7 +1611,7 @@ namespace LANCommander.Launcher.Services
                     Logger?.LogError(ex, "An unknown error occurred while trying to write changes to the database after install of tool {ToolName} ({ToolId})", localTool.Name, localTool.Id);
                 }
 
-                OnQueueChanged?.Invoke();
+                Raise(OnQueueChanged, h => h(), nameof(OnQueueChanged));
 
                 Logger?.LogTrace("Install of tool {ToolName} ({ToolId}) complete!", localTool.Name, localTool.Id);
 
@@ -1254,10 +1620,10 @@ namespace LANCommander.Launcher.Services
                 {
                     try
                     {
-                        var dependentGame = await _gameService.GetAsync(currentItem.DependsOnId.Value);
+                        var dependentGame = await scope.Games.GetAsync(currentItem.DependsOnId.Value);
 
                         if (dependentGame != null)
-                            OnToolInstallComplete?.Invoke(dependentGame);
+                            Raise(OnToolInstallComplete, h => h(dependentGame), nameof(OnToolInstallComplete));
                     }
                     catch (Exception ex)
                     {
@@ -1267,14 +1633,12 @@ namespace LANCommander.Launcher.Services
 
                 operation.Complete();
             }
-
-            await Next();
         }
 
         private async Task InstallRedistributable(DownloadQueueRedistributable currentItem)
         {
             currentItem.Status = InstallStatus.Downloading;
-            OnQueueChanged?.Invoke();
+            Raise(OnQueueChanged, h => h(), nameof(OnQueueChanged));
 
             try
             {
@@ -1292,18 +1656,16 @@ namespace LANCommander.Launcher.Services
             }
             catch (InstallCanceledException)
             {
-                Logger?.LogError("Redistributable install canceled");
-                currentItem.Status = InstallStatus.Canceled;
-                OnQueueChanged?.Invoke();
-                await Next();
+                Logger?.LogError("Redistributable install canceled, removing from queue");
+                RemoveWithDependents(currentItem);
+                Raise(OnQueueChanged, h => h(), nameof(OnQueueChanged));
                 return;
             }
             catch (Exception ex)
             {
                 Logger?.LogError(ex, "Redistributable {Title} failed to install", currentItem.Title);
                 currentItem.Status = InstallStatus.Failed;
-                OnQueueChanged?.Invoke();
-                await Next();
+                Raise(OnQueueChanged, h => h(), nameof(OnQueueChanged));
                 return;
             }
 
@@ -1312,17 +1674,16 @@ namespace LANCommander.Launcher.Services
             currentItem.Progress = 1;
             currentItem.BytesDownloaded = currentItem.TotalBytes;
 
-            OnQueueChanged?.Invoke();
+            Raise(OnQueueChanged, h => h(), nameof(OnQueueChanged));
 
             Logger?.LogTrace("Install of redistributable {Title} complete!", currentItem.Title);
 
-            await Next();
         }
 
         private async Task UpdateRedistributable(DownloadQueueRedistributable currentItem)
         {
             currentItem.Status = InstallStatus.Downloading;
-            OnQueueChanged?.Invoke();
+            Raise(OnQueueChanged, h => h(), nameof(OnQueueChanged));
 
             try
             {
@@ -1340,8 +1701,7 @@ namespace LANCommander.Launcher.Services
                 {
                     Logger?.LogInformation("[InstallQueue] UpdateRedistributable: No updates found for {Title} ({Id})", currentItem.Title, currentItem.Id);
                     currentItem.Status = InstallStatus.Complete;
-                    OnQueueChanged?.Invoke();
-                    await Next();
+                    Raise(OnQueueChanged, h => h(), nameof(OnQueueChanged));
                     return;
                 }
 
@@ -1369,18 +1729,16 @@ namespace LANCommander.Launcher.Services
             }
             catch (InstallCanceledException)
             {
-                Logger?.LogError("Redistributable update canceled");
-                currentItem.Status = InstallStatus.Canceled;
-                OnQueueChanged?.Invoke();
-                await Next();
+                Logger?.LogError("Redistributable update canceled, removing from queue");
+                RemoveWithDependents(currentItem);
+                Raise(OnQueueChanged, h => h(), nameof(OnQueueChanged));
                 return;
             }
             catch (Exception ex)
             {
                 Logger?.LogError(ex, "Redistributable {Title} failed to update", currentItem.Title);
                 currentItem.Status = InstallStatus.Failed;
-                OnQueueChanged?.Invoke();
-                await Next();
+                Raise(OnQueueChanged, h => h(), nameof(OnQueueChanged));
                 return;
             }
 
@@ -1389,11 +1747,10 @@ namespace LANCommander.Launcher.Services
             currentItem.Progress = 1;
             currentItem.BytesDownloaded = currentItem.TotalBytes;
 
-            OnQueueChanged?.Invoke();
+            Raise(OnQueueChanged, h => h(), nameof(OnQueueChanged));
 
             Logger?.LogTrace("Update of redistributable {Title} complete!", currentItem.Title);
 
-            await Next();
         }
 
         private async Task UpdateRedistributablesForGameAsync(string installDirectory, IEnumerable<SDK.Models.Redistributable> redistributables, CancellationToken cancellationToken = default)
@@ -1462,6 +1819,13 @@ namespace LANCommander.Launcher.Services
 
             if (installedVersionId != null)
                 localGame.InstalledVersionId = installedVersionId;
+
+            // The queued label is the newest archive's; an install on the offered version takes that
+            // version's own label so the two read the same
+            if (installedVersionId != null
+                && installedVersionId == localGame.LatestVersionId
+                && !string.IsNullOrWhiteSpace(localGame.LatestVersion))
+                localGame.InstalledVersion = localGame.LatestVersion;
         }
 
         /// <summary>
@@ -1568,13 +1932,13 @@ namespace LANCommander.Launcher.Services
             }
         }
 
-        public async Task Move(IInstallQueueItem currentItem, Game localGame, SDK.Models.Game remoteGame)
+        private async Task Move(IInstallQueueItem currentItem, Game localGame, SDK.Models.Game remoteGame, QueueScope scope)
         {
             using (var operation = Logger.BeginOperation("Moving game {GameTitle} ({GameId}) to {Destination}", localGame.Title, localGame.Id, currentItem.InstallDirectory))
             {
                 currentItem.Status = InstallStatus.Moving;
 
-                OnQueueChanged?.Invoke();
+                Raise(OnQueueChanged, h => h(), nameof(OnQueueChanged));
 
                 var newInstallDirectory = await _gameClient.GetInstallDirectory(remoteGame, currentItem.InstallDirectory);
 
@@ -1582,12 +1946,12 @@ namespace LANCommander.Launcher.Services
 
                 localGame.InstallDirectory = newInstallDirectory;
 
-                await _gameService.UpdateAsync(localGame);
+                await scope.Games.UpdateAsync(localGame);
 
                 currentItem.Status = InstallStatus.Complete;
 
-                OnQueueChanged?.Invoke();
-                OnInstallComplete?.Invoke(localGame);
+                Raise(OnQueueChanged, h => h(), nameof(OnQueueChanged));
+                Raise(OnInstallComplete, h => h(localGame), nameof(OnInstallComplete));
 
                 operation.Complete();
             }

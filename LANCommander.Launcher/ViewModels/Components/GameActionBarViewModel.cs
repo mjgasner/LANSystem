@@ -15,6 +15,7 @@ using CommunityToolkit.Mvvm.Input;
 using LANCommander.Launcher.Views;
 using LANCommander.SDK.Clients;
 using LANCommander.Launcher.Data.Models;
+using LANCommander.Launcher.Models;
 using LANCommander.Launcher.Services;
 using LANCommander.Launcher.Services.Interposer;
 using LANCommander.SDK.Abstractions;
@@ -39,6 +40,16 @@ public partial class GameActionBarViewModel : ViewModelBase, IDisposable
     // Detail load, install-complete refresh and post-launch refresh can overlap; only the newest
     // LoadActionsAsync may populate the lists or the Play actions show up twice
     private int _actionsLoadVersion;
+
+    // The detail page keeps one bar and loads each game it shows into it. A load (or refresh) that is still awaiting
+    // when the next game's load starts must not write its game's install state over the new one.
+    private int _loadGeneration;
+
+    /// <summary>Reads whether the game is in the library and its local record; tests replace it.</summary>
+    internal Func<Guid, Task<(bool InLibrary, Game? LocalGame)>>? ReadLocal { get; set; }
+
+    /// <summary>Reads the game's ended play sessions; tests replace it.</summary>
+    internal Func<Guid, Task<List<PlaySession>>>? ReadPlaySessions { get; set; }
 
     [ObservableProperty]
     private Guid _gameId;
@@ -65,17 +76,61 @@ public partial class GameActionBarViewModel : ViewModelBase, IDisposable
     [NotifyPropertyChangedFor(nameof(CanManage))]
     [NotifyPropertyChangedFor(nameof(InstallStateText))]
     [NotifyPropertyChangedFor(nameof(InstallStateDetail))]
+    [NotifyPropertyChangedFor(nameof(CanUninstall))]
+    [NotifyPropertyChangedFor(nameof(CanPlay))]
     private bool _isInstalled;
 
+    /// <summary>Set while this bar is preparing an install: options, the dialog, and adding it to the queue.</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanInstall))]
     [NotifyPropertyChangedFor(nameof(InstallStateText))]
+    [NotifyPropertyChangedFor(nameof(ShowInstallLabel))]
+    [NotifyPropertyChangedFor(nameof(ShowInstallingLabel))]
+    [NotifyPropertyChangedFor(nameof(CanUninstall))]
     private bool _isInstalling;
 
+    /// <summary>The game is in the install queue, waiting for the items ahead of it.</summary>
     [ObservableProperty]
-    private bool _isUninstalling;
+    [NotifyPropertyChangedFor(nameof(CanInstall))]
+    [NotifyPropertyChangedFor(nameof(InstallStateText))]
+    [NotifyPropertyChangedFor(nameof(ShowInstallLabel))]
+    [NotifyPropertyChangedFor(nameof(ShowInstallingLabel))]
+    private bool _isQueued;
+
+    /// <summary>The install queue is downloading or installing the game.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanInstall))]
+    [NotifyPropertyChangedFor(nameof(InstallStateText))]
+    [NotifyPropertyChangedFor(nameof(ShowInstallLabel))]
+    [NotifyPropertyChangedFor(nameof(ShowInstallingLabel))]
+    [NotifyPropertyChangedFor(nameof(CanUninstall))]
+    private bool _isInstallInProgress;
+
+    /// <summary>
+    /// <see cref="IsInstalling"/> covers getting the game into the queue; adding it returns once it is queued, and
+    /// from then on the queue (<see cref="IsInstallInProgress"/>) knows it is installing.
+    /// </summary>
+    public bool ShowInstallingLabel => !IsQueued && (IsInstalling || IsInstallInProgress);
+
+    public bool ShowInstallLabel => !IsQueued && !ShowInstallingLabel;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowUpdateLabel))]
+    [NotifyPropertyChangedFor(nameof(ShowPlayLabel))]
+    [NotifyPropertyChangedFor(nameof(PlayButtonIsEnabled))]
+    [NotifyPropertyChangedFor(nameof(InstallStateText))]
+    [NotifyPropertyChangedFor(nameof(CanUninstall))]
+    [NotifyPropertyChangedFor(nameof(CanPlay))]
+    private bool _isUninstalling;
+
+    /// <summary>
+    /// The game's files are being checked or repaired, from this bar or any other (<see cref="VerifyTracker"/>).
+    /// Play, Update and Uninstall wait for it: they would change or lock the files being compared or rewritten.
+    /// </summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(PlayButtonIsEnabled))]
+    [NotifyPropertyChangedFor(nameof(CanUninstall))]
+    [NotifyPropertyChangedFor(nameof(CanPlay))]
     private bool _isVerifyingFiles;
 
     [ObservableProperty]
@@ -101,14 +156,32 @@ public partial class GameActionBarViewModel : ViewModelBase, IDisposable
     [NotifyPropertyChangedFor(nameof(ShowUpdateLabel))]
     [NotifyPropertyChangedFor(nameof(ShowPlayLabel))]
     [NotifyPropertyChangedFor(nameof(InstallStateText))]
+    [NotifyPropertyChangedFor(nameof(PlayButtonIsEnabled))]
+    [NotifyPropertyChangedFor(nameof(CanUninstall))]
+    [NotifyPropertyChangedFor(nameof(CanPlay))]
     private bool _isRunning;
+
+    /// <summary>
+    /// A play session for this game is under way, wherever it was launched from. It outlasts the game process, while
+    /// saves upload and the session is recorded, and the game can't be launched again until it ends.
+    /// </summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(PlayButtonIsEnabled))]
+    [NotifyPropertyChangedFor(nameof(CanUninstall))]
+    [NotifyPropertyChangedFor(nameof(CanPlay))]
+    private bool _isInSession;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ShowUpdateLabel))]
     [NotifyPropertyChangedFor(nameof(ShowPlayLabel))]
+    [NotifyPropertyChangedFor(nameof(PlayButtonIsEnabled))]
+    [NotifyPropertyChangedFor(nameof(CanUninstall))]
+    [NotifyPropertyChangedFor(nameof(CanPlay))]
     private bool _isStarting;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(PlayButtonIsEnabled))]
+    [NotifyPropertyChangedFor(nameof(CanPlay))]
     private bool _isStopping;
 
     // Stats
@@ -196,12 +269,16 @@ public partial class GameActionBarViewModel : ViewModelBase, IDisposable
     /// <summary>The running game's place on the server's network relay; hidden when it is not on it.</summary>
     public RelayStatusViewModel Relay { get; } = new();
 
-    /// <summary>The other players in this game right now; the card over each says what they are doing.</summary>
+    /// <summary>The other players in this game right now, shown as a count; hovering it lists who.</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasPlayingNow))]
+    [NotifyPropertyChangedFor(nameof(PlayingNowText))]
     private ObservableCollection<PlayerPresenceViewModel> _playingNow = new();
 
     public bool HasPlayingNow => PlayingNow.Count > 0;
+
+    /// <summary>"1 player", "3 players".</summary>
+    public string PlayingNowText => Localize(PlayingNow.Count == 1 ? "PlayingNowPlayer" : "PlayingNowPlayers", PlayingNow.Count);
 
     partial void OnGameIdChanged(Guid value) => FollowPresence(value);
 
@@ -214,7 +291,10 @@ public partial class GameActionBarViewModel : ViewModelBase, IDisposable
     }
 
     private void OnPlayingNowCollectionChanged(object? sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs e)
-        => OnPropertyChanged(nameof(HasPlayingNow));
+    {
+        OnPropertyChanged(nameof(HasPlayingNow));
+        OnPropertyChanged(nameof(PlayingNowText));
+    }
 
     private void FollowPresence(Guid gameId)
     {
@@ -239,24 +319,45 @@ public partial class GameActionBarViewModel : ViewModelBase, IDisposable
         PlayingNow = directory.ForGame(gameId, self);
     }
 
-    public bool ShowUpdateLabel => IsUpdateAvailable && !IsRunning && !IsStarting;
+    public bool ShowUpdateLabel => IsUpdateAvailable && !IsRunning && !IsStarting && !IsUninstalling;
 
     /// <summary>
     /// Shows "Play" label when no update available and game is idle (not running/starting)
     /// </summary>
-    public bool ShowPlayLabel => !IsRunning && (!IsUpdateAvailable || IsStarting);
+    public bool ShowPlayLabel => !IsRunning && !IsUninstalling && (!IsUpdateAvailable || IsStarting);
 
     /// <summary>
     /// Can install only when online and not already installed
     /// </summary>
-    public bool CanInstall => !IsOfflineMode && !IsInstalled && !IsInstalling;
+    public bool CanInstall => !IsOfflineMode && !IsInstalled && !IsInstalling && !IsQueued && !IsInstallInProgress;
 
-    public bool PlayButtonIsEnabled => !IsStopping && !IsStarting;
+    /// <summary>
+    /// Not while the game is being installed, updated or verified (the queue would mark it installed again when it
+    /// finishes), nor while it is starting, running or still saving its last session.
+    /// </summary>
+    public bool CanUninstall => IsInstalled && !IsUninstalling && !IsInstalling && !IsInstallInProgress
+                                && !IsStarting && !IsRunning && !IsInSession && !IsVerifyingFiles;
+
+    /// <summary>
+    /// Disabled while launching, stopping or uninstalling, and while a session is under way but the game isn't
+    /// running: starting from elsewhere, or closing after it exited. While it runs, the button is Stop.
+    /// </summary>
+    public bool PlayButtonIsEnabled => !IsStopping && !IsStarting && !IsUninstalling && (IsRunning || !IsInSession && !IsVerifyingFiles);
+
+    /// <summary>
+    /// Whether Play would launch the game now (what <see cref="PlayAsync"/> checks): installed, not uninstalling, and no
+    /// launch, run or session of it under way. For places that only start the game, like the context menu, where Play
+    /// on a running game did nothing and "Play Without Updating" stopped it.
+    /// </summary>
+    public bool CanPlay => IsInstalled && !IsUninstalling && !IsStarting && !IsStopping && !IsRunning && !IsInSession
+                           && !IsVerifyingFiles;
 
     /// <summary>First half of the status line under the title: what state the install is in.</summary>
     public string InstallStateText =>
-        IsRunning ? Localize("GameStateRunning")
-        : IsInstalling ? Localize("GameStateInstalling")
+        IsUninstalling ? Localize("GameStateUninstalling")
+        : IsRunning ? Localize("GameStateRunning")
+        : IsQueued ? Localize("InstallStatusQueued")
+        : IsInstalling || IsInstallInProgress ? Localize("GameStateInstalling")
         : IsInstalled ? Localize("GameStateInstalled")
         : Localize("GameStateNotInstalled");
 
@@ -293,25 +394,31 @@ public partial class GameActionBarViewModel : ViewModelBase, IDisposable
     /// </summary>
     public async Task LoadFromLocalGameAsync(Game game)
     {
+        var load = ++_loadGeneration;
+
         GameId = game.Id;
         Title = game.Title ?? "Unknown";
         IsInstalled = game.Installed;
         InstallDirectory = game.InstallDirectory;
         InstalledVersion = game.Installed ? game.InstalledVersion : null;
         OptionSchema = GameService.GetOptionSchema(game);
-        IsUpdateAvailable = game.IsUpdateAvailable();
+        IsUpdateAvailable = GameUpdates.IsAvailable(game);
+        IsScriptDebuggingEnabled = ReadScriptDebugging();
 
-        using var scope = _serviceProvider.CreateScope();
-        
-        var libraryService = scope.ServiceProvider.GetRequiredService<LibraryService>();
-        var settingsProvider = scope.ServiceProvider.GetRequiredService<ISettingsProvider>();
+        var (inLibrary, _) = await ReadLocalAsync(game.Id);
 
-        IsInLibrary = await libraryService.IsInLibraryAsync(game.Id);
-        IsScriptDebuggingEnabled = settingsProvider.CurrentValue.Debug.EnableScriptDebugging;
+        if (load != _loadGeneration)
+            return;
+
+        IsInLibrary = inLibrary;
 
         await LoadPlayStatsAsync(game.Id);
         LoadManuals(game);
         await LoadActionsAsync();
+
+        if (load != _loadGeneration)
+            return;
+
         StartRunningCheck();
 
         // The server's versioning decides whether an update is really available
@@ -331,15 +438,22 @@ public partial class GameActionBarViewModel : ViewModelBase, IDisposable
         IsInstalled = item.IsInstalled;
         IsInLibrary = item.InLibrary;
         IsUpdateAvailable = item.IsUpdateAvailable;
+        IsUninstalling = UninstallTracker.IsUninstalling(item.Id);
+
+        FollowInstallQueue();
+        FollowPlaySessions();
+        FollowVerifies();
 
         using var scope = _serviceProvider.CreateScope();
-        
+
         var libraryService = scope.ServiceProvider.GetRequiredService<LibraryService>();
         var gameService = scope.ServiceProvider.GetRequiredService<GameService>();
         var settingsProvider = scope.ServiceProvider.GetRequiredService<ISettingsProvider>();
 
         IsInLibrary = await libraryService.IsInLibraryAsync(item.Id);
         IsScriptDebuggingEnabled = settingsProvider.CurrentValue.Debug.EnableScriptDebugging;
+
+        IsRunning = scope.ServiceProvider.GetRequiredService<GameClient>().IsRunning(item.Id);
 
         var localGame = await gameService.GetAsync(item.Id);
         
@@ -348,7 +462,7 @@ public partial class GameActionBarViewModel : ViewModelBase, IDisposable
             IsInstalled = localGame.Installed;
             InstallDirectory = localGame.InstallDirectory;
             InstalledVersion = localGame.Installed ? localGame.InstalledVersion : null;
-            IsUpdateAvailable = localGame.IsUpdateAvailable();
+            IsUpdateAvailable = GameUpdates.IsAvailable(localGame);
             
             await LoadPlayStatsAsync(localGame.Id);
             LoadManuals(localGame);
@@ -361,27 +475,33 @@ public partial class GameActionBarViewModel : ViewModelBase, IDisposable
     /// </summary>
     public async Task LoadFromSdkGameAsync(SDK.Models.Game game)
     {
+        var load = ++_loadGeneration;
+
         GameId = game.Id;
         Title = game.Title ?? "Unknown";
-
-        using var scope = _serviceProvider.CreateScope();
-        var libraryService = scope.ServiceProvider.GetRequiredService<LibraryService>();
-        var gameService = scope.ServiceProvider.GetRequiredService<GameService>();
-        var settingsProvider = scope.ServiceProvider.GetRequiredService<ISettingsProvider>();
-
-        IsInLibrary = await libraryService.IsInLibraryAsync(game.Id);
-        IsScriptDebuggingEnabled = settingsProvider.CurrentValue.Debug.EnableScriptDebugging;
+        IsScriptDebuggingEnabled = ReadScriptDebugging();
 
         // Check if installed from local database
-        var localGame = await gameService.GetAsync(game.Id);
+        var (inLibrary, localGame) = await ReadLocalAsync(game.Id);
+
+        // Another game was loaded meanwhile; its state is the one to show
+        if (load != _loadGeneration)
+            return;
+
+        IsInLibrary = inLibrary;
+
         if (localGame != null)
         {
             IsInstalled = localGame.Installed;
             InstallDirectory = localGame.InstallDirectory;
             InstalledVersion = localGame.Installed ? localGame.InstalledVersion : null;
             OptionSchema = GameService.GetOptionSchema(localGame);
-            IsUpdateAvailable = localGame.IsUpdateAvailable();
+            IsUpdateAvailable = GameUpdates.IsAvailable(localGame);
             await LoadPlayStatsAsync(localGame.Id);
+
+            if (load != _loadGeneration)
+                return;
+
             LoadManuals(localGame);
         }
         else
@@ -411,11 +531,46 @@ public partial class GameActionBarViewModel : ViewModelBase, IDisposable
         }
 
         await LoadActionsAsync();
+
+        if (load != _loadGeneration)
+            return;
+
         StartRunningCheck();
 
         // The server's versioning decides whether an update is really available
         if (localGame != null && localGame.Installed)
             _ = CheckForUpdateFromServerAsync(localGame.Id);
+    }
+
+    private async Task<(bool InLibrary, Game? LocalGame)> ReadLocalAsync(Guid gameId)
+    {
+        if (ReadLocal != null)
+            return await ReadLocal(gameId);
+
+        using var scope = _serviceProvider.CreateScope();
+        var libraryService = scope.ServiceProvider.GetRequiredService<LibraryService>();
+        var gameService = scope.ServiceProvider.GetRequiredService<GameService>();
+
+        var inLibrary = await libraryService.IsInLibraryAsync(gameId);
+        var localGame = await gameService.GetAsync(gameId);
+
+        return (inLibrary, localGame);
+    }
+
+    private bool ReadScriptDebugging() =>
+        _serviceProvider.GetService<ISettingsProvider>()?.CurrentValue.Debug.EnableScriptDebugging ?? false;
+
+    /// <summary>
+    /// Sets <see cref="IsUpdateAvailable"/> from a background update check, unless the bar has moved on to another
+    /// game since the check started.
+    /// </summary>
+    internal async Task SetUpdateAvailableAsync(Guid gameId, bool available)
+    {
+        await Dispatcher.UIThread.InvokeAsync(() =>
+        {
+            if (GameId == gameId)
+                IsUpdateAvailable = available;
+        });
     }
 
     private static string FormatBytes(long bytes)
@@ -512,24 +667,35 @@ public partial class GameActionBarViewModel : ViewModelBase, IDisposable
     {
         if (GameId == Guid.Empty) return;
 
+        // A refresh for the game shown when it started; a load of another game since supersedes it
+        var load = _loadGeneration;
+
         try
         {
-            using var scope = _serviceProvider.CreateScope();
-            var gameService = scope.ServiceProvider.GetRequiredService<GameService>();
-            var libraryService = scope.ServiceProvider.GetRequiredService<LibraryService>();
+            var (inLibrary, localGame) = await ReadLocalAsync(GameId);
 
-            var localGame = await gameService.GetAsync(GameId);
+            if (load != _loadGeneration)
+                return;
+
             if (localGame != null)
             {
                 IsInstalled = localGame.Installed;
                 InstallDirectory = localGame.InstallDirectory;
                 InstalledVersion = localGame.Installed ? localGame.InstalledVersion : null;
                 OptionSchema = GameService.GetOptionSchema(localGame);
-                IsUpdateAvailable = localGame.IsUpdateAvailable();
-                IsInLibrary = await libraryService.IsInLibraryAsync(GameId);
+                IsUpdateAvailable = GameUpdates.IsAvailable(localGame);
+                IsInLibrary = inLibrary;
                 await LoadPlayStatsAsync(localGame.Id);
+
+                if (load != _loadGeneration)
+                    return;
+
                 LoadManuals(localGame);
                 await LoadActionsAsync();
+
+                if (load != _loadGeneration)
+                    return;
+
                 StatusMessage = IsInstalled ? "Installation complete!" : null;
                 _logger.LogInformation("Refreshed action bar for {Title}: Installed={Installed}", Title, IsInstalled);
             }
@@ -540,8 +706,17 @@ public partial class GameActionBarViewModel : ViewModelBase, IDisposable
         }
     }
 
+    /// <summary>
+    /// Starts the page's background tracking: running-state polling, uninstalls and the install queue. Undone by
+    /// <see cref="StopRunningCheck"/>.
+    /// </summary>
     public void StartRunningCheck()
     {
+        FollowUninstalls();
+        FollowInstallQueue();
+        FollowPlaySessions();
+        FollowVerifies();
+
         _runningCheckTimer?.Dispose();
         _runningCheckTimer = new System.Threading.Timer(
             _ => CheckRunningState(),
@@ -557,6 +732,7 @@ public partial class GameActionBarViewModel : ViewModelBase, IDisposable
             TimeSpan.FromMinutes(1));
     }
 
+    /// <summary>Stops the page's background tracking: running-state polling and following the install queue.</summary>
     public void StopRunningCheck()
     {
         _runningCheckTimer?.Dispose();
@@ -564,6 +740,155 @@ public partial class GameActionBarViewModel : ViewModelBase, IDisposable
 
         _lastPlayedTimer?.Dispose();
         _lastPlayedTimer = null;
+
+        StopFollowingInstallQueue();
+        StopFollowingUninstalls();
+        StopFollowingPlaySessions();
+        StopFollowingVerifies();
+    }
+
+    /// <summary>
+    /// Mirrors checks and repairs of this game's files onto the bar, wherever they were started (another bar, or
+    /// "Check again" on the verify page). Static event, so dropped in <see cref="StopRunningCheck"/>.
+    /// </summary>
+    private void FollowVerifies()
+    {
+        StopFollowingVerifies();
+
+        VerifyTracker.Changed += OnVerifyChanged;
+
+        IsVerifyingFiles = VerifyTracker.IsVerifying(GameId);
+    }
+
+    private void StopFollowingVerifies() => VerifyTracker.Changed -= OnVerifyChanged;
+
+    private void OnVerifyChanged(Guid gameId, bool verifying)
+    {
+        if (gameId != GameId)
+            return;
+
+        // Read the tracker rather than trust the order posts arrive in
+        Dispatcher.UIThread.Post(() => IsVerifyingFiles = VerifyTracker.IsVerifying(GameId));
+    }
+
+    /// <summary>
+    /// Mirrors this game's play session onto the play button, wherever it was launched from. Static event, so dropped
+    /// in <see cref="StopRunningCheck"/>.
+    /// </summary>
+    private void FollowPlaySessions()
+    {
+        StopFollowingPlaySessions();
+
+        PlaySessionTracker.Changed += OnPlaySessionChanged;
+
+        IsInSession = PlaySessionTracker.IsActive(GameId);
+    }
+
+    private void StopFollowingPlaySessions() => PlaySessionTracker.Changed -= OnPlaySessionChanged;
+
+    private void OnPlaySessionChanged(Guid gameId, bool active)
+    {
+        if (gameId != GameId)
+            return;
+
+        // Read the tracker rather than trust the order posts arrive in
+        Dispatcher.UIThread.Post(async () =>
+        {
+            IsInSession = PlaySessionTracker.IsActive(GameId);
+
+            // Play stats only count ended sessions, and the session ends after the game exits and its saves upload
+            if (!IsInSession)
+                await RefreshPlayStatsAsync();
+        });
+    }
+
+    /// <summary>
+    /// Mirrors uninstalls of this game onto the play button, wherever they were started from (a library
+    /// context menu uses its own action bar). Static events, so dropped in <see cref="StopRunningCheck"/>.
+    /// </summary>
+    private void FollowUninstalls()
+    {
+        StopFollowingUninstalls();
+
+        UninstallTracker.Changed += OnUninstallChanged;
+        UninstallTracker.Uninstalled += OnGameUninstalled;
+
+        IsUninstalling = UninstallTracker.IsUninstalling(GameId);
+    }
+
+    private void StopFollowingUninstalls()
+    {
+        UninstallTracker.Changed -= OnUninstallChanged;
+        UninstallTracker.Uninstalled -= OnGameUninstalled;
+    }
+
+    private void OnUninstallChanged(Guid gameId, bool uninstalling)
+    {
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (gameId == GameId)
+                IsUninstalling = uninstalling;
+        });
+    }
+
+    private void OnGameUninstalled(Guid gameId)
+    {
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (gameId != GameId)
+                return;
+
+            IsInstalled = false;
+            InstallDirectory = null;
+            InstalledVersion = null;
+        });
+    }
+
+    private InstallService? _followedInstallService;
+
+    /// <summary>
+    /// Mirrors this game's place in the install queue onto the install button. The queue is a session-wide singleton,
+    /// so the subscription is dropped in <see cref="StopRunningCheck"/> to let the page be collected.
+    /// </summary>
+    internal void FollowInstallQueue()
+    {
+        StopFollowingInstallQueue();
+
+        _followedInstallService = _serviceProvider.GetService<InstallService>();
+
+        if (_followedInstallService == null)
+            return;
+
+        _followedInstallService.OnQueueChanged += OnInstallQueueChanged;
+        UpdateQueueState();
+    }
+
+    private void StopFollowingInstallQueue()
+    {
+        if (_followedInstallService != null)
+            _followedInstallService.OnQueueChanged -= OnInstallQueueChanged;
+
+        _followedInstallService = null;
+    }
+
+    private Task OnInstallQueueChanged()
+    {
+        // Raised from install threads as well as the UI thread; the queue is read where it's changed most
+        Dispatcher.UIThread.Post(UpdateQueueState);
+
+        return Task.CompletedTask;
+    }
+
+    private void UpdateQueueState()
+    {
+        if (_followedInstallService is not { } installService || GameId == Guid.Empty)
+            return;
+
+        var item = installService.QueueSnapshot
+            .LastOrDefault(i => i.Id == GameId && i.ItemType is InstallPlanItemType.Game or InstallPlanItemType.Addon);
+
+        IsQueued = item?.Status == InstallStatus.Queued;
+        IsInstallInProgress = item?.State == true;
     }
 
     /// <summary>
@@ -601,26 +926,37 @@ public partial class GameActionBarViewModel : ViewModelBase, IDisposable
             if (wasRunning && !nowRunning)
             {
                 // Dispatch UI updates to the UI thread
-                Dispatcher.UIThread.Post(async () =>
+                // Play stats refresh once the session ends, after saves upload (see OnPlaySessionChanged)
+                Dispatcher.UIThread.Post(() =>
                 {
                     IsRunning = false;
                     IsStarting = false;
                     IsStopping = false;
-
-                    // Refresh play stats
-                    await RefreshPlayStatsAsync();
                 });
             }
             else if (nowRunning != IsRunning)
             {
                 // Update running state on UI thread
-                Dispatcher.UIThread.Post(() => IsRunning = nowRunning);
+                Dispatcher.UIThread.Post(() => SetRunning(nowRunning));
             }
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Error checking running state");
         }
+    }
+
+    /// <summary>
+    /// Applies a running state seen by the poll. A game seen running has finished starting: the launch call only
+    /// returns once the game exits, so leaving <see cref="IsStarting"/> set would keep the button, and Stop on it,
+    /// disabled for the whole session.
+    /// </summary>
+    internal void SetRunning(bool running)
+    {
+        IsRunning = running;
+
+        if (running)
+            IsStarting = false;
     }
 
     private async Task RefreshPlayStatsAsync()
@@ -642,14 +978,25 @@ public partial class GameActionBarViewModel : ViewModelBase, IDisposable
         }
     }
 
-    private async Task LoadPlayStatsAsync(Guid gameId)
+    private async Task<List<PlaySession>> ReadPlaySessionsAsync(Guid gameId)
     {
+        if (ReadPlaySessions != null)
+            return await ReadPlaySessions(gameId);
+
         using var scope = _serviceProvider.CreateScope();
         var dbContext = scope.ServiceProvider.GetRequiredService<Data.DatabaseContext>();
 
-        var playSessions = await dbContext.Set<Data.Models.PlaySession>()
+        return await dbContext.Set<PlaySession>()
             .Where(ps => ps.GameId == gameId && ps.Start != null && ps.End != null)
             .ToListAsync();
+    }
+
+    private async Task LoadPlayStatsAsync(Guid gameId)
+    {
+        var playSessions = await ReadPlaySessionsAsync(gameId);
+
+        if (gameId != GameId)
+            return;
 
         if (playSessions.Any())
         {
@@ -737,7 +1084,8 @@ public partial class GameActionBarViewModel : ViewModelBase, IDisposable
 
             if (!localGame.AutoUpdate)
             {
-                await Dispatcher.UIThread.InvokeAsync(() => IsUpdateAvailable = false);
+                GameUpdates.SetCheckResult(gameId, false);
+                await SetUpdateAvailableAsync(gameId, false);
 
                 if (localGame.InstalledVersionId is Guid frozenVersionId && !string.IsNullOrEmpty(localGame.InstallDirectory))
                 {
@@ -794,10 +1142,8 @@ public partial class GameActionBarViewModel : ViewModelBase, IDisposable
 
                 if (localGame != null)
                 {
-                    await Dispatcher.UIThread.InvokeAsync(() =>
-                    {
-                        IsUpdateAvailable = true;
-                    });
+                    GameUpdates.SetCheckResult(gameId, true);
+                    await SetUpdateAvailableAsync(gameId, true);
 
                     if (gameHasUpdate)
                         await autoUpdateService.QueueAsync(localGame);
@@ -805,8 +1151,8 @@ public partial class GameActionBarViewModel : ViewModelBase, IDisposable
             }
             else
             {
-                // Versions with archives, not version labels, decide whether there's an update
-                await Dispatcher.UIThread.InvokeAsync(() => IsUpdateAvailable = false);
+                GameUpdates.SetCheckResult(gameId, false);
+                await SetUpdateAvailableAsync(gameId, false);
 
                 if (!string.IsNullOrEmpty(localGame.InstallDirectory))
                 {
@@ -834,6 +1180,12 @@ public partial class GameActionBarViewModel : ViewModelBase, IDisposable
     {
         if (!IsInstalled || !IsUpdateAvailable || IsInstalling) return;
 
+        if (VerifyTracker.IsVerifying(GameId))
+        {
+            StatusMessage = "Can't update while the game's files are being checked or repaired";
+            return;
+        }
+
         IsInstalling = true;
         StatusMessage = "Preparing to update...";
 
@@ -850,6 +1202,8 @@ public partial class GameActionBarViewModel : ViewModelBase, IDisposable
             _logger.LogInformation("Adding game {GameId} ({Title}) to update queue", GameId, Title);
 
             await installService.Add(localGame, localGame.InstallDirectory);
+
+            UpdateQueueState();
 
             StatusMessage = "Added to download queue";
             InstallRequested?.Invoke(this, EventArgs.Empty);
@@ -879,16 +1233,33 @@ public partial class GameActionBarViewModel : ViewModelBase, IDisposable
     [RelayCommand(AllowConcurrentExecutions = true)]
     private Task PlayOrStopAsync() => IsRunning ? StopAsync() : PlayAsync();
 
+    /// <summary>Asks which action to play when there's more than one. Replaceable so tests can hold the choice open.</summary>
+    internal Func<string, IEnumerable<SDK.Models.Manifest.Action>, IEnumerable<GameActionViewModel>?, Task<(SDK.Models.Manifest.Action? Action, bool Cancelled)>> ChoosePlayAction { get; set; }
+        = Views.GameActionsOverlay.ChoosePlayActionAsync;
+
     [RelayCommand]
     private async Task PlayAsync()
     {
-        if (!IsInstalled || IsStarting || IsRunning) return;
+        if (!IsInstalled || IsStarting || IsRunning || PlaySessionTracker.IsActive(GameId) || VerifyTracker.IsVerifying(GameId)) return;
 
         // With actions loaded, play the primary one, or ask which when there are several
         if (Actions.Any())
         {
-            var (chosen, _) = await Views.GameActionsOverlay.ChoosePlayActionAsync(
-                Title, Actions.Select(a => a.Action), Actions);
+            SDK.Models.Manifest.Action? chosen;
+
+            // Starting from the press, so a second press (Play and Stop share a button that allows overlapping
+            // presses) doesn't open a second chooser
+            IsStarting = true;
+
+            try
+            {
+                (chosen, _) = await ChoosePlayAction(Title, Actions.Select(a => a.Action), Actions);
+            }
+            finally
+            {
+                // Handed straight to RunActionAsync, which sets it again for the launch
+                IsStarting = false;
+            }
 
             if (chosen != null)
                 await RunActionAsync(chosen);
@@ -926,7 +1297,7 @@ public partial class GameActionBarViewModel : ViewModelBase, IDisposable
 
                 // The primary action (the player's pick of several), else the first secondary one;
                 // never a Config or Join action
-                var (primaryAction, cancelled) = await Views.GameActionsOverlay.ChoosePlayActionAsync(Title, actions);
+                var (primaryAction, cancelled) = await ChoosePlayAction(Title, actions, null);
 
                 if (cancelled)
                 {
@@ -987,7 +1358,7 @@ public partial class GameActionBarViewModel : ViewModelBase, IDisposable
 
         InheritedOptionValue Inherit(string key)
         {
-            // Not the schema's default: LAN games join the relay unless it is turned off in Settings
+            // Not the schema's default: LAN games join the relay only when it is turned on in Settings
             if (key == "NetworkRelay.Enabled")
                 return new(launch.JoinsRelayByDefault(localGame) ? "true" : "false",
                     launch.SupportsRelay(localGame) ? "your launcher settings, for games with a LAN mode" : null);
@@ -1020,7 +1391,7 @@ public partial class GameActionBarViewModel : ViewModelBase, IDisposable
     /// </summary>
     public async Task RunActionAsync(SDK.Models.Manifest.Action action)
     {
-        if (!IsInstalled || IsStarting || IsRunning) return;
+        if (!IsInstalled || IsStarting || IsRunning || PlaySessionTracker.IsActive(GameId) || VerifyTracker.IsVerifying(GameId)) return;
 
         IsStarting = true;
         StatusMessage = $"Starting {action.Name}...";
@@ -1068,16 +1439,13 @@ public partial class GameActionBarViewModel : ViewModelBase, IDisposable
         IsStopping = true;
         StatusMessage = "Stopping...";
 
+        using var scope = _serviceProvider.CreateScope();
+        var gameClient = scope.ServiceProvider.GetRequiredService<GameClient>();
+
         try
         {
-            using var scope = _serviceProvider.CreateScope();
-            var gameClient = scope.ServiceProvider.GetRequiredService<GameClient>();
-
-            gameClient.Stop(GameId);
+            await gameClient.Stop(GameId);
             _logger.LogInformation("Stop requested for game {GameId}", GameId);
-
-            // Wait briefly for process to stop
-            await Task.Delay(500);
 
             StatusMessage = null;
         }
@@ -1088,7 +1456,10 @@ public partial class GameActionBarViewModel : ViewModelBase, IDisposable
         }
         finally
         {
+            // Take the client's word for whether it's still running rather than wait a fixed time. Once stopped, the
+            // session stays under way while saves upload, which keeps the button disabled until it ends.
             IsStopping = false;
+            SetRunning(gameClient.IsRunning(GameId));
         }
     }
 
@@ -1245,6 +1616,9 @@ public partial class GameActionBarViewModel : ViewModelBase, IDisposable
                 optionsVm.SelectedAddons.Length > 0 ? optionsVm.SelectedAddons : null,
                 optionsVm.SelectedTools.Length > 0 ? optionsVm.SelectedTools : null);
 
+            // Settle the button now rather than on the queue's posted notification, so it doesn't flash "Install"
+            UpdateQueueState();
+
             StatusMessage = "Added to download queue";
             InstallRequested?.Invoke(this, EventArgs.Empty);
         }
@@ -1305,10 +1679,10 @@ public partial class GameActionBarViewModel : ViewModelBase, IDisposable
 
                     optionsSection.ActionAsync = async () =>
                     {
-                        var values = optionsVm.CollectValues();
-                        localGame.Options = System.Text.Json.JsonSerializer.Serialize(values);
+                        var options = System.Text.Json.JsonSerializer.Serialize(optionsVm.CollectValues());
 
-                        await gameService.UpdateAsync(localGame);
+                        // Only this field: the game may have been updated or switched since the dialog opened
+                        await gameService.PatchAsync(GameId, g => g.Options = options);
 
                         optionsSection.Status = "Saved";
                         _logger.LogInformation("Saved game options for {GameId} ({Title})", GameId, Title);
@@ -1334,10 +1708,10 @@ public partial class GameActionBarViewModel : ViewModelBase, IDisposable
 
                 compatibilitySection.ActionAsync = async () =>
                 {
-                    localGame.RedistributableOptions = RedistributableOptionValues.With(
-                        localGame.RedistributableOptions, InterposerOptions.RedistributableId, interposerVm.CollectValues());
+                    var values = interposerVm.CollectValues();
 
-                    await gameService.UpdateAsync(localGame);
+                    await gameService.PatchAsync(GameId, g => g.RedistributableOptions = RedistributableOptionValues.With(
+                        g.RedistributableOptions, InterposerOptions.RedistributableId, values));
 
                     compatibilitySection.Status = "Saved. Applies the next time you play.";
                     _logger.LogInformation("Saved Interposer settings for {GameId} ({Title})", GameId, Title);
@@ -1363,6 +1737,8 @@ public partial class GameActionBarViewModel : ViewModelBase, IDisposable
                 {
                     _logger.LogInformation("Modifying game {GameId} ({Title}): install dir={Dir}, addons={AddonCount}, tools={ToolCount}",
                         GameId, Title, modifyVm.SelectedInstallDirectory, modifyVm.SelectedAddons.Length, modifyVm.SelectedTools.Length);
+
+                    await dbContext.Entry(localGame).ReloadAsync();
 
                     await installService.Add(
                         localGame,
@@ -1418,8 +1794,7 @@ public partial class GameActionBarViewModel : ViewModelBase, IDisposable
                 {
                     try
                     {
-                        localGame.AutoUpdate = autoUpdate;
-                        await gameService.UpdateAsync(localGame);
+                        await gameService.PatchAsync(GameId, g => g.AutoUpdate = autoUpdate);
 
                         versionsSection.Status = "Saved";
                         _logger.LogInformation("Automatic updates {State} for game {GameId} ({Title})", autoUpdate ? "enabled" : "disabled", GameId, Title);
@@ -1427,7 +1802,10 @@ public partial class GameActionBarViewModel : ViewModelBase, IDisposable
                         if (autoUpdate)
                             _ = CheckForUpdateFromServerAsync(GameId);
                         else
+                        {
+                            GameUpdates.SetCheckResult(GameId, false);
                             IsUpdateAvailable = false;
+                        }
                     }
                     catch (Exception ex)
                     {
@@ -1451,6 +1829,8 @@ public partial class GameActionBarViewModel : ViewModelBase, IDisposable
                             try
                             {
                                 _logger.LogInformation("Queuing switch of game {GameId} ({Title}) to version {Version}", GameId, Title, chosen.Version.Version);
+
+                                await dbContext.Entry(localGame).ReloadAsync();
 
                                 await installService.AddVersionSwitchAsync(localGame, chosen.Version);
 
@@ -1483,7 +1863,6 @@ public partial class GameActionBarViewModel : ViewModelBase, IDisposable
             if (IsInstalled)
             {
                 var saveService = scope.ServiceProvider.GetRequiredService<SaveService>();
-                var installDir = localGame.InstallDirectory;
 
                 async Task ReloadSavesAsync(GameSavesViewModel vm)
                 {
@@ -1499,7 +1878,9 @@ public partial class GameActionBarViewModel : ViewModelBase, IDisposable
                             {
                                 try
                                 {
-                                    await saveService.DownloadAsync(installDir!, GameId, downloaded.Save.Id);
+                                    await dbContext.Entry(localGame).ReloadAsync();
+
+                                    await saveService.DownloadAsync(localGame.InstallDirectory!, GameId, downloaded.Save.Id);
                                     _logger.LogInformation("Downloaded save {SaveId} for game {GameId} ({Title})", downloaded.Save.Id, GameId, Title);
                                 }
                                 catch (Exception ex)
@@ -1546,7 +1927,9 @@ public partial class GameActionBarViewModel : ViewModelBase, IDisposable
                 {
                     try
                     {
-                        await saveService.UploadAsync(installDir!, GameId);
+                        await dbContext.Entry(localGame).ReloadAsync();
+
+                        await saveService.UploadAsync(localGame.InstallDirectory!, GameId);
                         await ReloadSavesAsync(savesVm);
                         savesSection.Status = "Uploaded";
                         _logger.LogInformation("Uploaded save for game {GameId} ({Title})", GameId, Title);
@@ -1719,24 +2102,46 @@ public partial class GameActionBarViewModel : ViewModelBase, IDisposable
     {
         if (!IsInstalled || IsUninstalling) return;
 
+        if (!CanUninstall)
+        {
+            StatusMessage = IsInstalling || IsInstallInProgress
+                ? "Can't uninstall while the game is being installed, updated or verified"
+                : IsVerifyingFiles
+                ? "Can't uninstall while the game's files are being checked or repaired"
+                : "Can't uninstall while the game is running or saving";
+            return;
+        }
+
+        var gameId = GameId;
+
+        // Another bar (the detail page, or a context menu over the same game) already started it
+        if (!UninstallTracker.TryBegin(gameId))
+            return;
+
+        var succeeded = false;
+
         IsUninstalling = true;
         StatusMessage = "Uninstalling...";
 
         try
         {
-            using var scope = _serviceProvider.CreateScope();
-            var gameService = scope.ServiceProvider.GetRequiredService<GameService>();
 
-            var localGame = await gameService.GetAsync(GameId);
-            if (localGame == null)
+            _logger.LogInformation("Uninstalling game {GameId} ({Title})", gameId, Title);
+
+            // Uninstalling deletes files synchronously and runs scripts; continuations would
+            // otherwise resume on the dispatcher and freeze the UI for the whole operation
+            await Task.Run(async () =>
             {
-                throw new InvalidOperationException("Game not found in local database");
-            }
+                using var scope = _serviceProvider.CreateScope();
+                var gameService = scope.ServiceProvider.GetRequiredService<GameService>();
 
-            _logger.LogInformation("Uninstalling game {GameId} ({Title})", GameId, Title);
+                var localGame = await gameService.GetAsync(gameId)
+                    ?? throw new InvalidOperationException("Game not found in local database");
 
-            await gameService.UninstallAsync(localGame);
+                await gameService.UninstallAsync(localGame);
+            });
 
+            succeeded = true;
             IsInstalled = false;
             InstallDirectory = null;
             InstalledVersion = null;
@@ -1754,20 +2159,19 @@ public partial class GameActionBarViewModel : ViewModelBase, IDisposable
         finally
         {
             IsUninstalling = false;
+            UninstallTracker.End(gameId, succeeded);
         }
     }
 
     [RelayCommand]
     private async Task VerifyFilesAsync()
     {
-        if (!IsInstalled || IsVerifyingFiles || string.IsNullOrEmpty(InstallDirectory)) return;
+        // Another bar or page already checking this game owns it; the verify page shows why if anything else blocks it
+        if (!IsInstalled || VerifyTracker.IsVerifying(GameId) || string.IsNullOrEmpty(InstallDirectory)) return;
 
         // Checking and repairing happen on their own page, so the user sees what is wrong before
-        // anything on disk is replaced.
+        // anything on disk is replaced. IsVerifyingFiles follows VerifyTracker, which the page claims.
         var verify = new VerifyFilesViewModel(_serviceProvider, GameId, Title, InstallDirectory);
-
-        IsVerifyingFiles = true;
-        verify.Finished += (_, _) => IsVerifyingFiles = verify.IsBusy;
 
         _serviceProvider.GetRequiredService<INavigationService>().NavigateTo(verify);
         await verify.StartAsync();
@@ -1864,6 +2268,45 @@ public partial class GameActionBarViewModel : ViewModelBase, IDisposable
         {
             _logger.LogError(ex, "Failed to open install directory");
             StatusMessage = $"Failed to open folder: {ex.Message}";
+        }
+    }
+
+    [RelayCommand]
+    private async Task CreateDesktopShortcutAsync()
+    {
+        if (GameId == Guid.Empty)
+            return;
+
+        try
+        {
+            string? iconPath = null;
+
+            try
+            {
+                using var scope = _serviceProvider.CreateScope();
+                var mediaService = scope.ServiceProvider.GetRequiredService<MediaService>();
+
+                var icon = await mediaService.FirstOrDefaultAsync(m => m.GameId == GameId && m.Type == MediaType.Icon);
+
+                if (icon != null && mediaService.FileExists(icon))
+                    iconPath = mediaService.GetImagePath(icon);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Could not find the icon for game {GameId}'s desktop shortcut", GameId);
+            }
+
+            var gameId = GameId;
+            var title = Title;
+
+            var path = await Task.Run(() => Services.Protocol.DesktopShortcut.Create(gameId, title, iconPath, _logger));
+
+            _logger.LogInformation("Created desktop shortcut for game {GameId} at {Path}", gameId, path);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to create desktop shortcut for game {GameId}", GameId);
+            await Views.AlertOverlay.ShowAsync("Failed to Create Shortcut", ex.Message);
         }
     }
 

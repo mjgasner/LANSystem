@@ -207,7 +207,7 @@
 .server-monitor {
     display: flex;
     gap: 18px;
-    height: calc(100vh - 146px);
+    height: calc(100vh - 146px - var(--lc-dock-top) - var(--lc-dock-bottom));
     min-height: 420px;
 }
 
@@ -609,10 +609,20 @@
 
 // Files: the manager fills the page below the intro, the editor most of its dialog
 .server-files {
-    height: calc(100vh - 300px);
+    height: calc(100vh - 300px - var(--lc-dock-top) - var(--lc-dock-bottom));
     min-height: 360px;
 }
 
 .server-file-editor {
     height: 70vh;
+}
+
+// -- List -----------------------------------------------------
+// The Servers list uses the shared rail, header and chips (_filtered-page); its own content
+// scrolls as a whole, since the External Servers table can sit beneath the list.
+.servers-content {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 14px 24px;
 }

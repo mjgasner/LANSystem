@@ -231,6 +231,7 @@ namespace LANCommander.SDK
             logger?.LogTrace("Working Directory: {WorkingDirectory}", Process.StartInfo.WorkingDirectory);
             logger?.LogTrace("Manifest Path: {ManifestPath}", ManifestHelper.GetPath(installDirectory, gameId));
 
+            var launchedAt = DateTime.UtcNow;
             var started = await StartWithStarterAsync(installDirectory, gameId, manifest, action, cancellationToken);
 
             try
@@ -240,7 +241,11 @@ namespace LANCommander.SDK
                 else
                     Process.Start();
 
-                await Process.WaitForAllExitAsync(cancellationToken);
+                // The game runs until its last process exits: launchers such as Goldberg's ColdClientLoader
+                // start the real game as a child, and stopping it has to stop that child too
+                using var tree = new ProcessTree(Process, launchedAt, logger);
+
+                await tree.WaitForExitAsync(cancellationToken);
             }
             finally
             {
@@ -285,6 +290,8 @@ namespace LANCommander.SDK
             if (!shimRedistributables.Any())
                 return;
 
+            var shims = CompatibilityResolver.GetShims(manifest);
+
             // Parse per-action overrides
             Dictionary<Guid, Dictionary<string, string>> actionOverrides = null;
 
@@ -322,6 +329,13 @@ namespace LANCommander.SDK
 
                 if (schema == null)
                     continue;
+
+                if (!string.IsNullOrWhiteSpace(schema.CommandTemplate)
+                    && !CompatibilityResolver.ShouldWrap(action?.Platforms ?? RuntimePlatform.None, redistributable.Id, shims))
+                {
+                    logger?.LogTrace("Skipping compatibility runtime {Name}; action {Action} runs natively", redistributable.Name, action?.Name);
+                    continue;
+                }
 
                 // Flatten nested options into dot-notation keys
                 var flatOptions = schema.GetFlattenedOptions();

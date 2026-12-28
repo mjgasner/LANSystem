@@ -40,6 +40,7 @@ public partial class ScriptClient
 
                     script.AddVariable("InstallDirectory", installDirectory);
                     script.AddVariable("GameManifest", gameManifest);
+                    AddBaseGameVariables(script, installDirectory, gameManifest);
                     script.AddVariable("ToolManifest", toolManifest);
                     script.AddVariable("DefaultInstallDirectory", settingsProvider.CurrentValue.Games.InstallDirectories.FirstOrDefault());
                     script.AddVariable("ServerAddress", connectionClient.GetServerAddress());
@@ -134,7 +135,7 @@ public partial class ScriptClient
         {
             if (Path.Exists(path))
             {
-                using (var op = logger.BeginOperation("Executing install detection script"))
+                using (var op = logger.BeginOperation("Executing install script for tool {ToolName}", toolManifest?.Name))
                 {
                     var script = powerShellScriptFactory.Create(Enums.ScriptType.Install);
 

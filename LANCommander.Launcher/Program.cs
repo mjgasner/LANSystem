@@ -24,6 +24,7 @@ using LANCommander.SDK.Plugins;
 using LANCommander.SDK.PowerShell.Debugging;
 using LANCommander.SDK.PowerShell.Debugging.Remote;
 using LANCommander.SDK.Services;
+using LANCommander.SDK.Updating;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -38,6 +39,12 @@ class Program
 
     /// <summary>The lancommander:// link this process was started to open, if it is the first instance.</summary>
     internal static string? PendingProtocolUrl;
+
+    /// <summary>
+    /// The arguments to start the launcher with again, after an update or a restart. A link this
+    /// process was started for has been handled, so it isn't passed on.
+    /// </summary>
+    internal static string[] LaunchArguments = [];
 
     private static readonly string[] CliVerbs =
     [
@@ -61,12 +68,21 @@ class Program
             return;
         }
 
+        // A copy of the launcher started with administrator rights to swap in, or roll back, an update
+        if (UpdateHandover.RunFileOperation(args) is { } updateExitCode)
+        {
+            Environment.ExitCode = updateExitCode;
+            return;
+        }
+
         if (args.Any(a => CliVerbs.Any(v => v.Equals(a, StringComparison.OrdinalIgnoreCase)))
             || args.Any(a => a is "--help" or "--version"))
         {
             RunHeadlessAsync(args).GetAwaiter().GetResult();
             return;
         }
+
+        ApplyDataDirectoryOverride(args);
 
         // The system starts the launcher with the link as an argument when a lancommander:// link is
         // opened (macOS instead sends the running app an open-URL event; see App)
@@ -96,8 +112,11 @@ class Program
             return;
         }
 
+        SingleInstanceService.ListenNow();
+
         // This is the only instance: it opens the link itself once the library is showing
         PendingProtocolUrl = protocolUrl;
+        LaunchArguments = args.Where(a => !ProtocolRequest.IsProtocolUrl(a)).ToArray();
 
         BigScreenMode = args.Any(a => a.Equals("--big-screen", StringComparison.OrdinalIgnoreCase));
 
@@ -106,6 +125,17 @@ class Program
             .WithDeveloperTools()
 #endif
             .StartWithClassicDesktopLifetime(args);
+
+        // The window closed so the launcher could restart, after rolling back an interrupted update
+        if (LauncherUpdateHandover.IsRestartRequested)
+        {
+            SingleInstanceService.ReleaseInstanceLock();
+            LauncherUpdateHandover.Restart(LaunchArguments);
+        }
+
+        // Another launcher, updated or restarted, has taken over; nothing here should keep this one alive
+        if (LauncherUpdateHandover.HasHandedOver)
+            Environment.Exit(0);
     }
 
     // Avalonia configuration, don't remove; also used by visual designer.
@@ -175,9 +205,9 @@ class Program
 
             logger.LogInformation("Running headless with data directory {DataDirectory}", AppPaths.GetConfigDirectory());
 
-            await connectionClient.ConnectAsync().ConfigureAwait(false);
-
-            if (!await connectionClient.PingAsync().ConfigureAwait(false))
+            if (await connectionClient.PingAsync().ConfigureAwait(false))
+                await connectionClient.ConnectAsync().ConfigureAwait(false);
+            else
                 await connectionClient.EnableOfflineModeAsync().ConfigureAwait(false);
 
             if (settingsProvider.CurrentValue.Games.InstallDirectories.Length == 0)

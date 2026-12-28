@@ -79,6 +79,12 @@
     font-size: 12px;
 }
 
+// Columns: a ghost text button beside the upload/delete icons
+.lc-file-manager-columns {
+    flex-shrink: 0;
+}
+
+
 .lc-file-manager-filter {
     flex-shrink: 0;
     width: 240px;
