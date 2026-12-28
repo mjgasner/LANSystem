@@ -2,8 +2,8 @@
 
 **Base:** Fork of LANCommander/LANCommander  
 **Target:** Windows 10/11 x64, including older PCs (dual-core CPU, 4 GB RAM, HDD)  
-**Updated:** 2026-11-18  
-**Status:** Fork created; source-only preliminary audit completed; local builds/tests not yet run.
+**Updated:** 2026-12-28  
+**Status:** Fork created; base updated to upstream 2.2.2; built and tested on Linux (see M0_PRELIM_AUDIT.md); Windows builds/tests not yet run.
 
 > This checklist is the project's durable source of truth. Mark a task complete only after verifying it. Update notes after each Codex work session. Work sequentially through M0 before starting features.
 
@@ -11,20 +11,21 @@
 
 - [x] **M0.01 Fork LANCommander/LANCommander into mjgasner/LANSystem.** Verified this is a true GitHub fork with parent LANCommander/LANCommander; history retained.
 - [ ] **M0.02 Clone the fork locally**, verify origin, and configure upstream to https://github.com/LANCommander/LANCommander.git. Continue work on a feature branch; do not push unreviewed work to main.
-- [x] **M0.03 Record exact initial fork commit:** 8e76e0c452dcbb45107b9e8113e7f2e2983c17f8 (main, inspected 2026-11-18). Evaluate stable versus current 2.2 prerelease as future maintained baseline before changing dependencies.
+- [x] **M0.03 Record exact initial fork commit:** 8e76e0c452dcbb45107b9e8113e7f2e2983c17f8 (main, inspected 2026-11-18). Base moved to stable 2.2.2, 81a0322b57090fcfa6662bb79e812069b3878977, on 2026-12-28.
 - [x] **M0.04 Inspect upstream license and development prerequisites.** MIT LICENSE, .NET 10 SDK, Node.js.
 - [x] **M0.05 Preliminary repository audit.** Read README, CONTRIBUTING, solution/project files and version props; see M0_PRELIM_AUDIT.md.
 - [ ] **M0.06 Full architecture audit:** launcher entry and windows, Avalonia styles, services and bindings, SDK and plugin interfaces, server APIs, user data, saves, installation/redists, LCX packaging, version model and tests.
-- [ ] **M0.07 Verify local prerequisites:** Windows SDK/toolchain needs, .NET 10, Node, restore packages. Record actual tool versions.
-- [ ] **M0.08 Restore/build server and launcher** following CONTRIBUTING.md; record exact commands and failures.
-- [ ] **M0.09 Run automated tests** and smoke-test server + Windows launcher where environment permits. Separate pre-existing failures from new issues.
+- [ ] **M0.07 Verify local prerequisites:** Windows SDK/toolchain needs, a recent .NET 10 SDK (10.0.405 works, 10.0.116 does not), Node, restore packages. Record actual tool versions.
+- [ ] **M0.08 Restore/build server and launcher** following CONTRIBUTING.md; record exact commands and failures. Done on Linux; Windows remains.
+- [ ] **M0.09 Run automated tests** and smoke-test server + Windows launcher where environment permits. Separate pre-existing failures from new issues. Done on Linux except the launcher smoke test; Windows remains.
 - [x] **M0.10 Create initial AGENTS.md**, project specification, and first Codex work instructions on documentation branch. Revise them as actual architecture is learned.
 - [ ] **M0.11 Create ARCHITECTURE.md** with verified source paths, component interaction, service contracts and reused capabilities.
 - [ ] **M0.12 Create UPSTREAM_STRATEGY.md**, establishing merge/rebase policy, branching/version strategy, copyright and third-party license constraints.
 - [ ] **M0.13 Create ROADMAP.md and BASELINE_TEST_RESULTS.md** using measured results, not assumptions.
-- [ ] **M0.14 Design SKIN_ENGINE_DESIGN.md:** Avalonia window shape/transparency, click/drag masks, layered artwork, binding model, low-end graphics fallbacks, plugin versus shell approaches.
+- [ ] **M0.14 Design SKIN_ENGINE_DESIGN.md:** Avalonia window shape/transparency, click/drag masks, layered artwork, binding model, low-end graphics fallbacks, and the small core window change skins need (plugins alone cannot reshape the main window).
 - [ ] **M0.15 Prototype one safe skin integration point** without replacing launcher, then test with live game data.
 - [ ] **M0.16 Produce reviewable PR and report** changes, baseline tests, blockers, recommended M1 task. Preserve functioning upstream code.
+- [ ] **M0.17 Stop self-updating from offering official builds.** Point it at this fork's releases or disable it, for both server and launcher, before giving anyone a fork build.
 
 ## M1 — Mandatory extreme freeform Winamp/WMP XP skin engine
 - [ ] Create versioned declarative skin schema and asset packaging.
@@ -43,12 +44,12 @@
 
 ## M3 — LAN features and voting
 - [ ] Audit existing server discovery, networking, sessions and IP configuration.
-- [ ] Add play-next voting, game ratings, group polls, game requests.
+- [ ] Add play-next voting, game ratings, group polls, game requests. Nothing existing was found upstream, so this is new work.
 - [ ] Add game-specific multiplayer configuration adapters only where existing functions fall short.
 
 ## M4 — Revisions and storage
-- [ ] Audit upstream 2.2 game version support and LCX format; preserve compatibility.
-- [ ] Support current + five previous game revisions, configurable retention.
+- [ ] Audit upstream 2.2 game version support (drafts, publishing and switching already exist) and LCX format; preserve compatibility.
+- [ ] Add configurable retention: current + five previous revisions. No limit was found upstream.
 - [ ] Detect files changed, review stage changes, publish versions atomically.
 - [ ] Explore deduplicated content chunks and incremental transfer based on benchmarks.
 - [ ] Safely update and roll back installations independently of user saves.

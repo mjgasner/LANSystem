@@ -16,7 +16,9 @@ This is a fork of LANCommander. Follow docs/LAN_SYSTEM_SPEC.md and docs/TODO.md;
 - Do not start M1 until M0 baseline builds and tests have been attempted and recorded.
 
 ## Build / verification (from upstream CONTRIBUTING.md)
-- Requires .NET 10 SDK and Node.js.
+- Requires a recent .NET 10 SDK and Node.js. SDK 10.0.405 builds the server; 10.0.116 (Ubuntu's package) fails on `@section` in Razor files. Check `dotnet --version` first.
+- PowerShell 7 (`pwsh`) on PATH is optional: without it the build only warns and the script editor loses built-in cmdlet completions.
+- On Linux, run this before building the server, as upstream CI does: `dotnet run --project LANCommander.CompletionGenerator -- LANCommander.Server.UI/Components/MonacoCodeEditor/PowerShellCompletions.g.ts`
 - dotnet restore
 - dotnet build LANCommander.Server
 - dotnet build LANCommander.Launcher
@@ -29,6 +31,7 @@ This is a fork of LANCommander. Follow docs/LAN_SYSTEM_SPEC.md and docs/TODO.md;
 - Prefer plugins, services and interfaces over rewriting core LANCommander code.
 - Keep source code, persistence/storage, API, UI and skin definitions separate.
 - Keep skins declarative and non-executable; provide crash-safe default/fallback.
+- Do not distribute a fork build until self-updating no longer offers official LANCommander releases (docs/TODO.md M0.17).
 - Preserve MIT and third-party license notices. Avoid committing game binaries, user saves, passwords, secrets or build outputs.
 - Do not delete user saves, downgrade shared runtimes or run destructive migration/install operations without explicit approval.
 - Never claim a tested result without actual execution.
