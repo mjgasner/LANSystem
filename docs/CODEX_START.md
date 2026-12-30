@@ -6,7 +6,7 @@ Documentation branch: lan-system/m0-foundation
 Current base: upstream 2.2.2, commit 81a0322b57090fcfa6662bb79e812069b3878977 (main was fast-forwarded on 2026-12-28)
 Original upstream fork commit: 8e76e0c452dcbb45107b9e8113e7f2e2983c17f8 (2.2.0-rc.2)
 
-Read AGENTS.md, docs/TODO.md, docs/LAN_SYSTEM_SPEC.md, docs/M0_PRELIM_AUDIT.md, README.md and CONTRIBUTING.md first. Execute M0; do not stop after drafting a plan.
+Read AGENTS.md, docs/TODO.md, docs/LAN_SYSTEM_SPEC.md, docs/M0_PRELIM_AUDIT.md, docs/LOCAL_SETUP.md, README.md and CONTRIBUTING.md first. Execute M0; do not stop after drafting a plan.
 
 1. Verify Git status, fork history and remotes. Configure upstream https://github.com/LANCommander/LANCommander.git if missing. Work on a feature branch; preserve unrelated work.
 2. Inspect real launcher Avalonia window, styles, ViewModels and service architecture; plugins and SDK; server APIs; saves, LCX distribution, packaging monitor, game versions, redistributables and test suites.

@@ -1,6 +1,6 @@
 # LAN System — Codex Agent Instructions
 
-This is a fork of LANCommander. Follow docs/LAN_SYSTEM_SPEC.md and docs/TODO.md; the latter is the persistent milestone checklist. Consult docs/CODEX_START.md for the initial assignment.
+This is a fork of LANCommander. Follow docs/LAN_SYSTEM_SPEC.md and docs/TODO.md; the latter is the persistent milestone checklist. Consult docs/CODEX_START.md for the initial assignment and docs/LOCAL_SETUP.md for where the game files and running server are.
 
 ## Priorities
 1. Preserve the functioning upstream game-distribution, account, save, installer, redist and SDK subsystems.
