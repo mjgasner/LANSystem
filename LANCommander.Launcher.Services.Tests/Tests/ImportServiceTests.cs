@@ -216,4 +216,33 @@ public class ImportServiceTests
         var remaining = await GetLibraryGameIdsAsync(context, userId);
         remaining.ShouldBe([inLibrary.Id]);
     }
+
+    /// <summary>On SQLite, as the launcher runs: the in-memory provider accepts queries SQLite can't translate.</summary>
+    [Fact]
+    public async Task GetInstalledGames_OnSqlite_ReturnsLibraryGamesAndTheirAddons()
+    {
+        await using var connection = new Microsoft.Data.Sqlite.SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+
+        await using var context = new DatabaseContext(
+            NullLoggerFactory.Instance,
+            new DbContextOptionsBuilder().UseSqlite(connection).Options);
+
+        await context.Database.EnsureCreatedAsync();
+
+        Game Installed(string title, Guid? baseGameId = null) =>
+            new() { Id = Guid.NewGuid(), Title = title, Installed = true, InstallDirectory = title, BaseGameId = baseGameId };
+
+        var game = Installed("Game");
+        var addon = Installed("Addon", game.Id);
+        var elsewhere = Installed("Not in the library");
+        var notInstalled = new Game { Id = Guid.NewGuid(), Title = "Not installed" };
+
+        context.Games!.AddRange(game, addon, elsewhere, notInstalled);
+        await context.SaveChangesAsync();
+
+        var installed = await CreateSubject(context, Guid.NewGuid()).GetInstalledGamesAsync([game.Id, notInstalled.Id]);
+
+        installed.Select(g => g.Title).ShouldBe(["Game", "Addon"], ignoreOrder: true);
+    }
 }
