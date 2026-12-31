@@ -3,7 +3,7 @@
 **Base:** Fork of LANCommander/LANCommander  
 **Target:** Windows 10/11 x64, including older PCs (dual-core CPU, 4 GB RAM, HDD)  
 **Updated:** 2026-12-31  
-**Status:** Fork created; base updated to upstream 2.2.2; built and tested on Linux and Windows (see BASELINE_TEST_RESULTS.md); a normal Windows launcher start is not yet tested.
+**Status:** Fork created; base updated to upstream 2.2.2; built and tested on Linux and Windows (see BASELINE_TEST_RESULTS.md); the Windows launcher starts, signs in and installs a dummy package.
 
 > This checklist is the project's durable source of truth. Mark a task complete only after verifying it. Update notes after each Codex work session. Work sequentially through M0 before starting features.
 
@@ -17,7 +17,7 @@
 - [ ] **M0.06 Full architecture audit:** launcher entry and windows, Avalonia styles, services and bindings, SDK and plugin interfaces, server APIs, user data, saves, installation/redists, LCX packaging, version model and tests.
 - [x] **M0.07 Verify local prerequisites:** Windows SDK/toolchain needs, a recent .NET 10 SDK (10.0.404 and 10.0.405 work, 10.0.116 does not), Node, restore packages. Tool versions are in BASELINE_TEST_RESULTS.md.
 - [x] **M0.08 Restore/build server and launcher** following CONTRIBUTING.md; record exact commands and failures. Done on Linux and Windows.
-- [ ] **M0.09 Run automated tests** and smoke-test server + Windows launcher where environment permits. Separate pre-existing failures from new issues. Tests and server start done on both; on Windows the launcher has only been opened in preview mode, so a normal start remains.
+- [x] **M0.09 Run automated tests** and smoke-test server + Windows launcher where environment permits. Separate pre-existing failures from new issues. Tests and server start done on both; launcher start, sign-in and install done on Windows. Follow up the "Could not load installed games" error noted in BASELINE_TEST_RESULTS.md.
 - [x] **M0.10 Create initial AGENTS.md**, project specification, and first Codex work instructions on documentation branch. Revise them as actual architecture is learned.
 - [ ] **M0.11 Create ARCHITECTURE.md** with verified source paths, component interaction, service contracts and reused capabilities.
 - [ ] **M0.12 Create UPSTREAM_STRATEGY.md**, establishing merge/rebase policy, branching/version strategy, copyright and third-party license constraints.
@@ -25,7 +25,7 @@
 - [ ] **M0.14 Design SKIN_ENGINE_DESIGN.md:** Avalonia window shape/transparency, click/drag masks, layered artwork, binding model, low-end graphics fallbacks, and the small core window change skins need (plugins alone cannot reshape the main window).
 - [ ] **M0.15 Prototype one safe skin integration point** without replacing launcher, then test with live game data.
 - [ ] **M0.16 Produce reviewable PR and report** changes, baseline tests, blockers, recommended M1 task. Preserve functioning upstream code.
-- [ ] **M0.17 Stop self-updating from offering official builds.** Point it at this fork's releases or disable it, for both server and launcher, before giving anyone a fork build.
+- [ ] **M0.17 Stop self-updating from offering official builds.** Point it at this fork's releases or disable it, for both server and launcher, before giving anyone a fork build. Test with a packaged release build; debug builds have self-update turned off.
 
 ## M1 — Mandatory extreme freeform Winamp/WMP XP skin engine
 - [ ] Create versioned declarative skin schema and asset packaging.
