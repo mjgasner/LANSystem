@@ -56,10 +56,17 @@ No failure found so far points to a broken feature.
 
 - **Server:** starts on 127.0.0.1 with separate data. An empty database opens first-time setup; with sample data the login page loads. Signing in was not tested.
 - **Launcher:** a normal start of the debug build reached the server screen in 7 seconds. Against a separate test server it connected, signed in, listed a dummy package, installed it (all 4 files matched) and uninstalled it. Playing a game was not tested. A normal start shares a single-instance lock with any installed launcher and takes over `lancommander://` links.
-- **To investigate:** the launcher logged "Could not load installed games to refresh their config" (a database exception); the install still worked. It also got a 404 for the save download, probably because the new package had no saves.
+- **Fixed since:** the launcher logged "Could not load installed games to refresh their config" (a database exception); the install still worked. It is an upstream bug, also seen in the official 2.2.2 launcher, that skipped updating installed games' settings on every library sync. Fixed in `ImportService.cs` with a SQLite test. It also got a 404 for the save download, probably because the new package had no saves.
 - **Self-update offers (M0.17) are untested:** debug builds have self-update turned off, so this needs a packaged release build.
 - **Working directory matters:** the installed 2.2.0-rc.2 launcher, started with its own folder as the working directory, ignored the existing profile and created a new one there.
 - The login page crashes if the server is started from a folder without `wwwroot\static\login`.
 - In Development mode the server logs "Could not run application migrations" and continues. Database migrations still ran.
 
 Performance on older hardware has not been measured.
+
+## After the fix and skin prototype (Linux, 2026-12-31)
+
+| Suite | Passed / failed / skipped | Compared with the baseline |
+|---|---|---|
+| Launcher.Tests | 491 / 11 / 0 | 12 new tests pass; same number of failures, none in new code |
+| Launcher.Services.Tests | 329 / 1 / 0 | Same number of failures; the new SQLite test passes, and fails without the fix |

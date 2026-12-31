@@ -14,16 +14,16 @@
 - [x] **M0.03 Record exact initial fork commit:** 8e76e0c452dcbb45107b9e8113e7f2e2983c17f8 (main, inspected 2026-11-18). Base moved to stable 2.2.2, 81a0322b57090fcfa6662bb79e812069b3878977, on 2026-12-28.
 - [x] **M0.04 Inspect upstream license and development prerequisites.** MIT LICENSE, .NET 10 SDK, Node.js.
 - [x] **M0.05 Preliminary repository audit.** Read README, CONTRIBUTING, solution/project files and version props; see M0_PRELIM_AUDIT.md.
-- [ ] **M0.06 Full architecture audit:** launcher entry and windows, Avalonia styles, services and bindings, SDK and plugin interfaces, server APIs, user data, saves, installation/redists, LCX packaging, version model and tests.
+- [x] **M0.06 Full architecture audit:** launcher entry and windows, Avalonia styles, services and bindings, SDK and plugin interfaces, server APIs, user data, saves, installation/redists, LCX packaging, version model and tests.
 - [x] **M0.07 Verify local prerequisites:** Windows SDK/toolchain needs, a recent .NET 10 SDK (10.0.404 and 10.0.405 work, 10.0.116 does not), Node, restore packages. Tool versions are in BASELINE_TEST_RESULTS.md.
 - [x] **M0.08 Restore/build server and launcher** following CONTRIBUTING.md; record exact commands and failures. Done on Linux and Windows.
-- [x] **M0.09 Run automated tests** and smoke-test server + Windows launcher where environment permits. Separate pre-existing failures from new issues. Tests and server start done on both; launcher start, sign-in and install done on Windows. Follow up the "Could not load installed games" error noted in BASELINE_TEST_RESULTS.md.
+- [x] **M0.09 Run automated tests** and smoke-test server + Windows launcher where environment permits. Separate pre-existing failures from new issues. Tests and server start done on both; launcher start, sign-in and install done on Windows. The "Could not load installed games" error is an upstream bug, fixed here in `ImportService.cs`.
 - [x] **M0.10 Create initial AGENTS.md**, project specification, and first Codex work instructions on documentation branch. Revise them as actual architecture is learned.
-- [ ] **M0.11 Create ARCHITECTURE.md** with verified source paths, component interaction, service contracts and reused capabilities.
-- [ ] **M0.12 Create UPSTREAM_STRATEGY.md**, establishing merge/rebase policy, branching/version strategy, copyright and third-party license constraints.
-- [ ] **M0.13 Create ROADMAP.md and BASELINE_TEST_RESULTS.md** using measured results, not assumptions. BASELINE_TEST_RESULTS.md is done; ROADMAP.md remains.
-- [ ] **M0.14 Design SKIN_ENGINE_DESIGN.md:** Avalonia window shape/transparency, click/drag masks, layered artwork, binding model, low-end graphics fallbacks, and the small core window change skins need (plugins alone cannot reshape the main window).
-- [ ] **M0.15 Prototype one safe skin integration point** without replacing launcher, then test with live game data.
+- [x] **M0.11 Create ARCHITECTURE.md** with verified source paths, component interaction, service contracts and reused capabilities.
+- [x] **M0.12 Create UPSTREAM_STRATEGY.md**, establishing merge/rebase policy, branching/version strategy, copyright and third-party license constraints.
+- [x] **M0.13 Create ROADMAP.md and BASELINE_TEST_RESULTS.md** using measured results, not assumptions.
+- [x] **M0.14 Design SKIN_ENGINE_DESIGN.md:** Avalonia window shape/transparency, click/drag masks, layered artwork, binding model, low-end graphics fallbacks, and the small core window change skins need (plugins alone cannot reshape the main window).
+- [ ] **M0.15 Prototype one safe skin integration point** without replacing launcher, then test with live game data. The Reactor skin works in preview mode (SKIN_ENGINE_DESIGN.md); a run against a server remains.
 - [ ] **M0.16 Produce reviewable PR and report** changes, baseline tests, blockers, recommended M1 task. Preserve functioning upstream code.
 - [ ] **M0.17 Stop self-updating from offering official builds.** Point it at this fork's releases or disable it, for both server and launcher, before giving anyone a fork build. Test with a packaged release build; debug builds have self-update turned off.
 
