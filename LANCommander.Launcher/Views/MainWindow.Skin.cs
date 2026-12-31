@@ -7,6 +7,7 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Data;
 using Avalonia.Input;
 using Avalonia.Media;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 using LANCommander.Launcher.Services;
 using LANCommander.Launcher.Skins;
@@ -32,6 +33,10 @@ public partial class MainWindow
     private readonly List<Action> _undoSkin = [];
 
     private Skin? _skin;
+
+    /// <summary>The standard window's size, to go back to when the skin is removed.</summary>
+    private (double Width, double Height, bool CanResize)? _standardSize;
+
     private double _skinScale;
 
     /// <summary>Whether a skin is on show. False while a chosen one is set aside for full screen.</summary>
@@ -72,6 +77,11 @@ public partial class MainWindow
     {
         HideSkin();
 
+        if (_standardSize is { } size)
+            (Width, Height, CanResize) = size;
+
+        _standardSize = null;
+
         _skin?.Dispose();
         _skin = null;
     }
@@ -82,12 +92,16 @@ public partial class MainWindow
 
         // Maximized and full screen have no room for a shape; the skin comes back with the normal window
         if (change.Property == WindowStateProperty && _skin != null)
-        {
-            if (WindowState is WindowState.Maximized or WindowState.FullScreen)
-                HideSkin();
-            else if (WindowState == WindowState.Normal && !IsSkinned)
-                ShowSkin();
-        }
+            // Later, because this arrives while the platform is still moving and resizing the window
+            Dispatcher.UIThread.Post(FollowWindowState);
+    }
+
+    private void FollowWindowState()
+    {
+        if (WindowState is WindowState.Maximized or WindowState.FullScreen)
+            HideSkin();
+        else if (WindowState == WindowState.Normal && !IsSkinned)
+            ShowSkin();
     }
 
     private void ShowSkin()
@@ -121,13 +135,11 @@ public partial class MainWindow
             _undoSkin.Add(() => entry?.Dispose());
         }
 
-        // Not overridden as above: the platform writes these back as the window moves and resizes
-        var (width, height, canResize) = (Width, Height, CanResize);
-
-        _undoSkin.Add(() => (Width, Height, CanResize) = (width, height, canResize));
-
         Override(this, MinWidthProperty, 0);
         Override(this, MinHeightProperty, 0);
+
+        // Kept while the skin is set aside. Sizing a maximized window would lose the place it restores to.
+        _standardSize ??= (Width, Height, CanResize);
         (Width, Height, CanResize) = (skin.Size.Width * scale, skin.Size.Height * scale, false);
 
         Override(this, TransparencyLevelHintProperty, [WindowTransparencyLevel.Transparent]);

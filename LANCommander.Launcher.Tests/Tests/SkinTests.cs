@@ -141,10 +141,14 @@ public class SkinTests
         Assert.True(window.IsSkinned);
 
         window.WindowState = WindowState.Maximized;
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(1220, window.Width);
         Assert.False(window.IsSkinned);
         Assert.True(window.FindControl<Grid>("TitleBar")!.IsVisible);
 
         window.WindowState = WindowState.Normal;
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal((1220, 760), (window.Width, window.Height));
         Assert.True(window.IsSkinned);
         Assert.False(window.FindControl<Grid>("TitleBar")!.IsVisible);
 
