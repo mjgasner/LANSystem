@@ -465,6 +465,11 @@ public partial class App : Application
             opts.AppName = "LANCommander";
             opts.AppUserModelId = "LANCommander.Launcher";
         });
+#if DEBUG
+        // Windows keeps one notification entry per app id, which belongs to the installed launcher
+        if (SingleInstanceService.IsIsolated)
+            services.AddSingleton<Notify.NET.Abstractions.INotificationService, Fixtures.FixtureNotificationService>();
+#endif
         services.AddTaskbarProgress(opts =>
         {
             opts.DesktopFileId = "LANCommander.Launcher";

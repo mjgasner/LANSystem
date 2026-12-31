@@ -219,7 +219,7 @@
     },
     {
       "type": "text",
-      "bind": "download.title",
+      "bind": "launcher.status",
       "empty": "READY",
       "rect": [
         412,

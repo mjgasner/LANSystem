@@ -130,6 +130,29 @@ public class SkinTests
     }
 
     [AvaloniaFact]
+    public void DisplayShowsWhenTheLauncherIsOffline()
+    {
+        using var context = FixtureContext.Create();
+        var window = context.ShellWindow(context.Shell.LibraryViewModel);
+
+        window.ApplySkin(Skin.Load("Reactor"));
+        window.Show();
+
+        bool Shows(string text) => window.GetVisualDescendants().OfType<SkinLayer>().Single()
+            .GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == text);
+
+        Assert.True(Shows("READY"));
+
+        context.Shell.SetOfflineMode(true);
+        Assert.True(Shows("OFFLINE"));
+
+        context.Shell.SetOfflineMode(false);
+        Assert.True(Shows("READY"));
+
+        window.ExitApplication();
+    }
+
+    [AvaloniaFact]
     public void MaximizingSetsTheSkinAsideAndRemovingItRestoresTheWindow()
     {
         using var context = FixtureContext.Create();

@@ -45,7 +45,7 @@ A folder with `skin.json` and PNG or JPEG files. `Assets/Skins/Reactor` is a com
 - Window: `window.minimize`, `window.menu`, `window.close`. All three are required, so a skin can't trap anyone.
 - Launcher: `nav.library`, `nav.depot`, `nav.downloads`, `nav.settings`, `nav.back`, `library.refresh`, `chat.open`.
 
-**Text** shows `page.title`, `player.name`, `download.title` or `download.speed`. **Progress** shows `download.progress`.
+**Text** shows `page.title`, `player.name`, `launcher.status`, `download.title` or `download.speed`. The status is the game downloading, or OFFLINE; after losing the server the launcher retries for about 40 seconds before it counts as offline. **Progress** shows `download.progress`.
 
 Any part of the body that isn't a control drags the window.
 

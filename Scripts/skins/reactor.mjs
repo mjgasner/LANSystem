@@ -154,7 +154,7 @@ await browser.close();
 
 elements.push(
     { type: 'text', bind: 'page.title', empty: 'LANCOMMANDER', rect: [412, 25, 286, 26], fontSize: 17, color: '#C8FF6A', align: 'center' },
-    { type: 'text', bind: 'download.title', empty: 'READY', rect: [412, 49, 220, 18], fontSize: 11, color: '#7FC43A', align: 'left' },
+    { type: 'text', bind: 'launcher.status', empty: 'READY', rect: [412, 49, 220, 18], fontSize: 11, color: '#7FC43A', align: 'left' },
     { type: 'text', bind: 'download.speed', rect: [612, 49, 86, 18], fontSize: 11, color: '#7FC43A', align: 'right' },
     { type: 'progress', bind: 'download.progress', rect: [433, 695, 402, 14], image: 'progress.png' });
 

@@ -33,11 +33,12 @@ public static class SkinValues
 {
     public const string PageTitle = "page.title";
     public const string PlayerName = "player.name";
+    public const string Status = "launcher.status";
     public const string DownloadTitle = "download.title";
     public const string DownloadSpeed = "download.speed";
     public const string DownloadProgress = "download.progress";
 
-    public static readonly IReadOnlySet<string> Text = new HashSet<string> { PageTitle, PlayerName, DownloadTitle, DownloadSpeed };
+    public static readonly IReadOnlySet<string> Text = new HashSet<string> { PageTitle, PlayerName, Status, DownloadTitle, DownloadSpeed };
     public static readonly IReadOnlySet<string> Progress = new HashSet<string> { DownloadProgress };
 }
 
@@ -76,6 +77,7 @@ internal sealed class SkinState : IDisposable
     {
         SkinValues.PageTitle => _main.IsShellActive ? Shell.ContentViewTitle : null,
         SkinValues.PlayerName => _main.IsShellActive ? Shell.Profile.Alias : null,
+        SkinValues.Status => ActiveDownload?.CurrentItem?.Title ?? (_main.IsShellActive && Shell.IsOfflineMode ? "OFFLINE" : null),
         SkinValues.DownloadTitle => ActiveDownload?.CurrentItem?.Title,
         SkinValues.DownloadSpeed => ActiveDownload?.TransferSpeedText,
         _ => null,

@@ -16,7 +16,7 @@
 
 ## Keeping merges easy
 
-- Put new work in new files. Current changes to upstream files are four element names in `MainWindow.axaml`, one line in `App.axaml.cs`, the update source in `GitHubService.cs`, one check in the launcher's `UpdateService.cs`, the development-only isolated mode in `SingleInstanceService.cs`, and the fix below.
+- Put new work in new files. Current changes to upstream files are four element names in `MainWindow.axaml`, one line in `App.axaml.cs`, the update source in `GitHubService.cs`, one check in the launcher's `UpdateService.cs`, the development-only isolated mode in `SingleInstanceService.cs` and `App.axaml.cs`, the download bar's minimum width in `ShellView.axaml`, and the fix below.
 - Don't rename or reformat upstream code, projects or namespaces.
 - Prefer a plugin when its extension points are enough.
 - Keep fixes to upstream code in their own commits so they can be offered upstream. Offering one needs Mike's approval.

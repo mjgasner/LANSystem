@@ -156,6 +156,7 @@
                             <ProgressBar Grid.Column="2"
                                          Value="{Binding DownloadQueue.CurrentProgress}"
                                          Minimum="0" Maximum="1"
+                                         MinWidth="0"
                                          Height="4" MinHeight="4"
                                          VerticalAlignment="Center"
                                          ToolTip.Tip="{Binding DownloadQueue.CurrentStatus}" />

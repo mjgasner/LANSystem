@@ -57,7 +57,7 @@ No failure found so far points to a broken feature.
 - **Server:** starts on 127.0.0.1 with separate data. An empty database opens first-time setup; with sample data the login page loads. Signing in was not tested.
 - **Launcher:** a normal start of the debug build reached the server screen in 7 seconds. Against a separate test server it connected, signed in, listed a dummy package, installed it (all 4 files matched) and uninstalled it. Playing a game was not tested. A normal start shares a single-instance lock with any installed launcher and takes over `lancommander://` links.
 - **Fixed since:** the launcher logged "Could not load installed games to refresh their config" (a database exception); the install still worked. It is an upstream bug, also seen in the official 2.2.2 launcher, that skipped updating installed games' settings on every library sync. Fixed in `ImportService.cs` with a SQLite test. It also got a 404 for the save download, probably because the new package had no saves.
-- **Self-update offers (M0.17) are untested:** debug builds have self-update turned off, so this needs a packaged release build.
+- **Self-update offers (M0.17):** see the last section.
 - **Working directory matters:** the installed 2.2.0-rc.2 launcher, started with its own folder as the working directory, ignored the existing profile and created a new one there.
 - The login page crashes if the server is started from a folder without `wwwroot\static\login`.
 - In Development mode the server logs "Could not run application migrations" and continues. Database migrations still ran.
@@ -78,4 +78,20 @@ Windows 11 at 125% scale, commit `80505853`. The PC was locked.
 - The window takes the skin's shape: all 5 sampled gaps are outside its region. The menu opens beside its button.
 - Position, size, shape and footer survive maximize, minimize and restore. The standard title bar shows while maximized.
 - One run each, on different pages: 305 MB private memory with the skin, 232 MB with the standard window.
-- **Not checked:** real screenshots, mouse input, clicks through the gaps, other display scales, big screen mode, older PCs, a run against a server.
+- **Not checked:** real screenshots, mouse input, clicks through the gaps, other display scales, big screen mode, older PCs.
+
+## Self-update and the skin against a server (Windows, 2026-12-31)
+
+Commit `ca1e518e`. The PC was locked, so buttons were pressed through accessibility controls, at 125% scale.
+
+| Suite | Passed / failed / skipped |
+|---|---|
+| Server.Tests | 1051 / 0 / 6 |
+| Launcher.Services.Tests | 332 / 0 / 0 |
+| UpdateServiceOfferTests, Release | 7 / 0 / 0 |
+
+- **Self-update:** a Release server offered no update and its recorded web requests went only to this repository. Prerelease and Nightly channels, and a running Release launcher, were not checked.
+- **Skin against a separate test server:** connecting, signing in, library, game page, install with display and progress bar, uninstall, every button, minimize, maximize and restart all worked. After a 40 second server stop the launcher reconnected by itself.
+- **Fixed since:** the display had no offline state, and the download footer's text overlapped its bar in the skin's narrower opening. Both were checked on Linux only (Launcher.Tests 492 / 11 / 0, the same 11 failures).
+- **Seen, not investigated:** at first sign-in three covers failed with "file is being used by another process", and one collection was listed three times, possibly because of the sample data.
+- **Not checked:** real screenshots, mouse input, clicks through the gaps, a server stop long enough to go offline.
