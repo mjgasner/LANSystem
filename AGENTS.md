@@ -16,14 +16,17 @@ This is a fork of LANCommander. Follow docs/LAN_SYSTEM_SPEC.md and docs/TODO.md;
 - Do not start M1 until M0 baseline builds and tests have been attempted and recorded.
 
 ## Build / verification (from upstream CONTRIBUTING.md)
-- Requires a recent .NET 10 SDK and Node.js. SDK 10.0.405 builds the server; 10.0.116 (Ubuntu's package) fails on `@section` in Razor files. Check `dotnet --version` first.
+- Requires a recent .NET 10 SDK and Node.js. SDKs 10.0.404 and 10.0.405 build the server; 10.0.116 (Ubuntu's package) fails on `@section` in Razor files. Check `dotnet --version` first.
 - PowerShell 7 (`pwsh`) on PATH is optional: without it the build only warns and the script editor loses built-in cmdlet completions.
 - On Linux, run this before building the server, as upstream CI does: `dotnet run --project LANCommander.CompletionGenerator -- LANCommander.Server.UI/Components/MonacoCodeEditor/PowerShellCompletions.g.ts`
 - dotnet restore
+- Before the first build: `npm ci --prefix LANCommander.Server.UI`, then `npm ci --prefix LANCommander.Server`
+- On Windows the launcher build needs Visual Studio's `vswhere.exe` on PATH.
 - dotnet build LANCommander.Server
 - dotnet build LANCommander.Launcher
 - dotnet run --project LANCommander.Server
-- Windows launcher: dotnet run --project LANCommander.Launcher -f net10.0-windows10.0.19041.0
+- Launcher: dotnet run --project LANCommander.Launcher (upstream removed the `net10.0-windows10.0.19041.0` target, so no `-f`). A normal start shares a lock with any installed launcher and takes over `lancommander://` links.
+- Known test results and failures: docs/BASELINE_TEST_RESULTS.md
 - Identify actual test projects and run appropriate tests, recording exact commands, errors, environment and results.
 - Different launcher framework targets may have separate local Data folders; development launcher/server versions must match.
 

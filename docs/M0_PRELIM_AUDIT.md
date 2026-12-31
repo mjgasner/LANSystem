@@ -60,4 +60,4 @@ Ubuntu 24.04, Node 22.24.0, tag v2.2.2. The current base differs from that tag o
 
 ## Important limitations
 
-This audit is source inspection plus the Linux builds and tests above. No Windows execution, runtime memory benchmarking, package capture test or server deployment has been performed. Do not mark such steps completed before running them.
+This audit is source inspection plus the Linux builds and tests above. Later Windows results are in BASELINE_TEST_RESULTS.md. No runtime memory benchmarking, package capture test or server deployment has been performed. Do not mark such steps completed before running them.
