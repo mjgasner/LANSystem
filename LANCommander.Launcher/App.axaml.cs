@@ -103,6 +103,8 @@ public partial class App : Application
                     DataContext = mainViewModel
                 };
                 
+                mainWindow.ApplyRequestedSkin(_logger);
+
                 mainWindow.Closed += (sender, args) =>
                 {
                     _logger?.LogWarning("MainWindow Closed event fired");

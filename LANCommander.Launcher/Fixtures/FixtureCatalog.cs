@@ -14,6 +14,7 @@ public static class FixtureCatalog
         .. StartupFixtures.All,
         .. LibraryFixtures.All,
         .. ShellFixtures.All,
+        .. SkinFixtures.All,
         .. DepotFixtures.All,
         .. GameDetailFixtures.All,
         .. OverlayFixtures.All,

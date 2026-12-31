@@ -1,0 +1,247 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Data;
+using Avalonia.Input;
+using Avalonia.Media;
+using Avalonia.VisualTree;
+using LANCommander.Launcher.Services;
+using LANCommander.Launcher.Skins;
+using LANCommander.Launcher.ViewModels;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+
+namespace LANCommander.Launcher.Views;
+
+/// <summary>
+/// Shows the window in a skin (docs/SKIN_ENGINE_DESIGN.md). The pages, view models and commands are the
+/// standard ones: a skin only replaces the title bar and resize borders with its own artwork and controls,
+/// and moves the pages into its opening. Without a skin nothing here runs.
+/// </summary>
+public partial class MainWindow
+{
+    /// <summary>A bundled skin's name, or the full path of a folder holding one.</summary>
+    public const string SkinVariable = "LANCOMMANDER_SKIN";
+
+    /// <summary>Below this the opening is too small for the launcher's pages, so the standard window is used.</summary>
+    private const double MinSkinScale = 0.85;
+
+    private readonly List<Action> _undoSkin = [];
+
+    private Skin? _skin;
+    private double _skinScale;
+
+    /// <summary>Whether a skin is on show. False while a chosen one is set aside for full screen.</summary>
+    public bool IsSkinned => _undoSkin.Count > 0;
+
+    /// <summary>Uses the skin the environment asks for, if any. A skin that can't be used is logged and ignored.</summary>
+    public void ApplyRequestedSkin(ILogger? logger)
+    {
+        if (Environment.GetEnvironmentVariable(SkinVariable) is not { Length: > 0 } requested)
+            return;
+
+        try
+        {
+            ApplySkin(Skin.Load(requested.Trim()));
+
+            logger?.LogInformation("Skin {Skin}: {State}", requested, IsSkinned ? "applied" : "not shown at this window size");
+        }
+        catch (Exception ex)
+        {
+            RemoveSkin();
+
+            logger?.LogWarning(ex, "Could not use skin {Skin}, showing the standard window", requested);
+        }
+    }
+
+    /// <summary>Shows the window in <paramref name="skin"/>, which the window then owns. Needs the view model set.</summary>
+    public void ApplySkin(Skin skin)
+    {
+        RemoveSkin();
+
+        _skin = skin;
+
+        ShowSkin();
+    }
+
+    /// <summary>Goes back to the standard window.</summary>
+    public void RemoveSkin()
+    {
+        HideSkin();
+
+        _skin?.Dispose();
+        _skin = null;
+    }
+
+    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+    {
+        base.OnPropertyChanged(change);
+
+        // Maximized and full screen have no room for a shape; the skin comes back with the normal window
+        if (change.Property == WindowStateProperty && _skin != null)
+        {
+            if (WindowState is WindowState.Maximized or WindowState.FullScreen)
+                HideSkin();
+            else if (WindowState == WindowState.Normal && !IsSkinned)
+                ShowSkin();
+        }
+    }
+
+    private void ShowSkin()
+    {
+        if (_skin is not { } skin || DataContext is not MainWindowViewModel main || main.IsBigScreenMode)
+            return;
+
+        _skinScale = FitSkin(skin.Size);
+
+        if (_skinScale < MinSkinScale)
+            return;
+
+        try
+        {
+            BuildSkin(skin, main, _skinScale);
+        }
+        catch
+        {
+            HideSkin();
+            throw;
+        }
+    }
+
+    private void BuildSkin(Skin skin, MainWindowViewModel main, double scale)
+    {
+        // Set over the values and bindings already there, which return when each is disposed
+        void Override<T>(AvaloniaObject target, StyledProperty<T> property, T value)
+        {
+            var entry = target.SetValue(property, value, BindingPriority.Animation);
+
+            _undoSkin.Add(() => entry?.Dispose());
+        }
+
+        // Not overridden as above: the platform writes these back as the window moves and resizes
+        var (width, height, canResize) = (Width, Height, CanResize);
+
+        _undoSkin.Add(() => (Width, Height, CanResize) = (width, height, canResize));
+
+        Override(this, MinWidthProperty, 0);
+        Override(this, MinHeightProperty, 0);
+        (Width, Height, CanResize) = (skin.Size.Width * scale, skin.Size.Height * scale, false);
+
+        Override(this, TransparencyLevelHintProperty, [WindowTransparencyLevel.Transparent]);
+        Override(this, TransparencyBackgroundFallbackProperty, Brushes.Transparent);
+        Override(this, BackgroundProperty, Brushes.Transparent);
+
+        Override(ResizeGrips, IsVisibleProperty, false);
+        Override(TitleBar, IsVisibleProperty, false);
+
+        Override(MainContent, MarginProperty, new Thickness(
+            skin.Content.X * scale,
+            skin.Content.Y * scale,
+            (skin.Size.Width - skin.Content.Right) * scale,
+            (skin.Size.Height - skin.Content.Bottom) * scale));
+        Override(MainContent, ClipToBoundsProperty, true);
+        Override(MainContent, ClipProperty, skin.ContentShape(scale));
+
+        var body = new Image { Source = skin.Image(skin.Definition.Body), Stretch = Stretch.Fill, ZIndex = -1 };
+        RenderOptions.SetBitmapInterpolationMode(body, Avalonia.Media.Imaging.BitmapInterpolationMode.HighQuality);
+
+        // Any part of the skin that isn't a control moves the window
+        body.PointerPressed += TitleBarDragRegion_PointerPressed;
+
+        var state = new SkinState(main, App.Services?.GetService<INavigationService>());
+        var layer = new SkinLayer(skin, state);
+        RenderOptions.SetBitmapInterpolationMode(layer, Avalonia.Media.Imaging.BitmapInterpolationMode.HighQuality);
+
+        layer.WindowActionRequested += OnSkinWindowAction;
+
+        var controls = new Viewbox { Child = layer, Stretch = Stretch.Fill, ZIndex = 10 };
+
+        RootGrid.Children.Add(body);
+        RootGrid.Children.Add(controls);
+
+        _undoSkin.Add(() =>
+        {
+            RootGrid.Children.Remove(body);
+            RootGrid.Children.Remove(controls);
+            layer.Dispose();
+            state.Dispose();
+        });
+
+        ShapeWindow();
+        Opened += OnSkinShapeChanged;
+        ScalingChanged += OnSkinShapeChanged;
+
+        _undoSkin.Add(() =>
+        {
+            Opened -= OnSkinShapeChanged;
+            ScalingChanged -= OnSkinShapeChanged;
+            UnshapeWindow();
+        });
+    }
+
+    private void HideSkin()
+    {
+        for (var i = _undoSkin.Count - 1; i >= 0; i--)
+            _undoSkin[i]();
+
+        _undoSkin.Clear();
+    }
+
+    /// <summary>Full size, or as large as the screen has room for.</summary>
+    private double FitSkin(Size size)
+    {
+        if ((Screens.ScreenFromWindow(this) ?? Screens.Primary) is not { } screen)
+            return 1;
+
+        var available = screen.WorkingArea.Size.ToSize(screen.Scaling);
+
+        return Math.Min(1, Math.Min(available.Width / size.Width, available.Height / size.Height));
+    }
+
+    private void OnSkinWindowAction(SkinButton button)
+    {
+        switch (button.Action)
+        {
+            case SkinActions.Minimize:
+                WindowState = WindowState.Minimized;
+                break;
+
+            case SkinActions.Close:
+                Close();
+                break;
+
+            case SkinActions.Menu:
+                ProfileButton.Flyout?.ShowAt(button);
+                break;
+        }
+    }
+
+    private void OnSkinShapeChanged(object? sender, EventArgs e) => ShapeWindow();
+
+    private void ShapeWindow()
+    {
+        if (_skin is not { } skin)
+            return;
+
+        // The layer manager holds dialogs as well as the page, so their dimming keeps to the shape too
+        if (LayerManager is { } layers)
+            layers.Clip = skin.Outline(_skinScale);
+
+        if (OperatingSystem.IsWindows() && TryGetPlatformHandle()?.Handle is { } handle && handle != IntPtr.Zero)
+            WindowRegion.Apply(handle, skin.Definition.Outline, _skinScale * RenderScaling);
+    }
+
+    private void UnshapeWindow()
+    {
+        if (LayerManager is { } layers)
+            layers.Clip = null;
+
+        if (OperatingSystem.IsWindows() && TryGetPlatformHandle()?.Handle is { } handle && handle != IntPtr.Zero)
+            WindowRegion.Clear(handle);
+    }
+
+    private VisualLayerManager? LayerManager => this.GetVisualDescendants().OfType<VisualLayerManager>().FirstOrDefault();
+}

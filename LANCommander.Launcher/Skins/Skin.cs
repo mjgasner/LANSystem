@@ -1,0 +1,263 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using Avalonia;
+using Avalonia.Media;
+using Avalonia.Media.Imaging;
+using Avalonia.Platform;
+using SkiaSharp;
+
+namespace LANCommander.Launcher.Skins;
+
+/// <summary>A skin that can't be used. The message says what is wrong with the package.</summary>
+public sealed class SkinException(string message, Exception? inner = null) : Exception(message, inner);
+
+/// <summary>
+/// A skin that has been read and checked in full, artwork included, so applying it can't fail halfway
+/// through on a bad package.
+/// </summary>
+public sealed partial class Skin : IDisposable
+{
+    public const int CurrentSchema = 1;
+
+    /// <summary>Every skin must offer these; otherwise its window couldn't be closed or signed out of.</summary>
+    private static readonly string[] RequiredActions = [SkinActions.Minimize, SkinActions.Menu, SkinActions.Close];
+
+    private static readonly string[] ButtonStates = ["normal", "hover", "pressed", "disabled", "selected"];
+
+    private const long MaxFileBytes = 16 * 1024 * 1024;
+    private const long MaxImagePixels = 16_000_000;
+    private const int MaxElements = 200;
+
+    private const string BundledRoot = "avares://LANCommander.Launcher/Assets/Skins/";
+
+    private readonly Dictionary<string, Bitmap> _images = new(StringComparer.OrdinalIgnoreCase);
+
+    public SkinDefinition Definition { get; }
+    public Size Size { get; }
+    public Rect Content { get; }
+
+    private Skin(SkinDefinition definition, Func<string, Stream> open)
+    {
+        Definition = definition;
+
+        Require(definition.Schema == CurrentSchema, $"schema {definition.Schema} is not supported (expected {CurrentSchema})");
+        Require(definition.Name is { Length: > 0 and <= 80 }, "name is missing or too long");
+        Require(definition.Size is [>= 640 and <= 4096, >= 480 and <= 4096], "size must be two numbers, from 640x480 to 4096x4096");
+        Require(definition.ImageScale is >= 1 and <= 4, "imageScale must be from 1 to 4");
+        Require(definition.Elements.Count <= MaxElements, $"more than {MaxElements} elements");
+
+        Size = new Size(definition.Size[0], definition.Size[1]);
+        Content = ReadRect(definition.Content.Rect, "content");
+
+        Require(Content.Width >= 600 && Content.Height >= 400, "content must be at least 600x400");
+
+        ReadShape(definition.Outline, "outline");
+
+        if (definition.Content.Shape is { } contentShape)
+            ReadShape(contentShape, "content shape");
+
+        try
+        {
+            LoadImage(definition.Body, open);
+
+            foreach (var element in definition.Elements)
+                ReadElement(element, open);
+
+            foreach (var action in RequiredActions)
+                Require(definition.Elements.Any(e => e.Type == SkinElementType.Button && e.Action == action), $"no button for {action}");
+        }
+        catch
+        {
+            Dispose();
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// Loads a skin by the name of one bundled with the launcher, or from the folder at a full path.
+    /// </summary>
+    /// <exception cref="SkinException">The skin is missing, malformed or unsafe to use.</exception>
+    public static Skin Load(string nameOrPath)
+    {
+        if (Path.IsPathFullyQualified(nameOrPath))
+            return Load(file => File.OpenRead(Path.Combine(nameOrPath, file)));
+
+        Require(FolderName().IsMatch(nameOrPath), $"'{nameOrPath}' is neither a bundled skin's name nor a full path");
+
+        return Load(file => AssetLoader.Open(new Uri($"{BundledRoot}{nameOrPath}/{file}")));
+    }
+
+    internal static Skin Load(Func<string, Stream> open)
+    {
+        try
+        {
+            using var stream = OpenLimited("skin.json", open);
+
+            var definition = JsonSerializer.Deserialize(stream, SkinJsonContext.Default.SkinDefinition)
+                             ?? throw new SkinException("skin.json is empty");
+
+            return new Skin(definition, open);
+        }
+        catch (SkinException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            // Bad JSON, missing files, nulls where the format has none: all the same to the caller
+            throw new SkinException($"The skin could not be read: {ex.Message}", ex);
+        }
+    }
+
+    public Bitmap Image(string file) => _images[file];
+
+    /// <summary>The window's shape, scaled.</summary>
+    public Geometry Outline(double scale) => Scaled(Definition.Outline, scale);
+
+    /// <summary>The opening for the launcher's pages, scaled and relative to the opening's own corner.</summary>
+    public Geometry? ContentShape(double scale)
+    {
+        if (Definition.Content.Shape is not { } shape)
+            return null;
+
+        var geometry = Geometry.Parse(shape);
+        geometry.Transform = new MatrixTransform(Matrix.CreateTranslation(-Content.X, -Content.Y) * Matrix.CreateScale(scale, scale));
+
+        return geometry;
+    }
+
+    public void Dispose()
+    {
+        foreach (var image in _images.Values)
+            image.Dispose();
+
+        _images.Clear();
+    }
+
+    private static Geometry Scaled(string path, double scale)
+    {
+        var geometry = Geometry.Parse(path);
+        geometry.Transform = new ScaleTransform(scale, scale);
+
+        return geometry;
+    }
+
+    private void ReadElement(SkinElement element, Func<string, Stream> open)
+    {
+        ReadRect(element.Rect, $"{element.Type} element");
+
+        switch (element.Type)
+        {
+            case SkinElementType.Button:
+                Require(element.Action != null && SkinActions.All.Contains(element.Action), $"unknown action '{element.Action}'");
+                Require(!string.IsNullOrWhiteSpace(element.Label), $"the {element.Action} button has no label");
+                Require(element.Images?.ContainsKey("normal") == true, $"the {element.Action} button has no normal image");
+
+                foreach (var (state, file) in element.Images!)
+                {
+                    Require(ButtonStates.Contains(state), $"unknown button state '{state}'");
+                    LoadImage(file, open);
+                }
+
+                if (element.Shape != null)
+                    ReadShape(element.Shape, $"{element.Action} button");
+
+                break;
+
+            case SkinElementType.Text:
+                Require(element.Bind != null && SkinValues.Text.Contains(element.Bind), $"unknown text value '{element.Bind}'");
+                Require(element.FontSize is >= 6 and <= 200, "fontSize must be from 6 to 200");
+                Require(Color.TryParse(element.Color, out _), $"'{element.Color}' is not a color");
+                break;
+
+            case SkinElementType.Progress:
+                Require(element.Bind != null && SkinValues.Progress.Contains(element.Bind), $"unknown progress value '{element.Bind}'");
+                LoadImage(element.Image ?? string.Empty, open);
+                break;
+        }
+    }
+
+    private Rect ReadRect(double[] values, string what)
+    {
+        Require(values is [>= 0, >= 0, > 0, > 0], $"{what} has no valid rect");
+
+        var rect = new Rect(values[0], values[1], values[2], values[3]);
+
+        Require(rect.Right <= Size.Width && rect.Bottom <= Size.Height, $"{what} reaches outside the window");
+
+        return rect;
+    }
+
+    private static void ReadShape(string path, string what)
+    {
+        Require(path is { Length: > 0 and <= 20_000 }, $"{what} is missing or too long");
+
+        Rect bounds;
+
+        try
+        {
+            bounds = Geometry.Parse(path).Bounds;
+        }
+        catch (Exception ex)
+        {
+            throw new SkinException($"{what} is not valid path data", ex);
+        }
+
+        Require(bounds is { Width: > 0, Height: > 0 }, $"{what} is empty");
+    }
+
+    private void LoadImage(string file, Func<string, Stream> open)
+    {
+        if (_images.ContainsKey(file))
+            return;
+
+        // A bare file name, so a package can't reach outside its own folder
+        Require(ImageName().IsMatch(file), $"'{file}' is not a .png or .jpg file name");
+
+        using var stream = OpenLimited(file, open);
+
+        // The size in the header first: a small file can unpack to far more memory than this is worth
+        using (var codec = SKCodec.Create(new SKMemoryStream(stream.ToArray())))
+        {
+            Require(codec != null, $"{file} is not an image");
+            Require((long)codec!.Info.Width * codec.Info.Height <= MaxImagePixels, $"{file} is too large");
+        }
+
+        stream.Position = 0;
+        _images[file] = new Bitmap(stream);
+    }
+
+    private static MemoryStream OpenLimited(string file, Func<string, Stream> open)
+    {
+        using var source = open(file);
+
+        var copy = new MemoryStream();
+        var buffer = new byte[81920];
+
+        for (int read; (read = source.Read(buffer)) > 0;)
+        {
+            Require(copy.Length + read <= MaxFileBytes, $"{file} is too large");
+            copy.Write(buffer, 0, read);
+        }
+
+        copy.Position = 0;
+
+        return copy;
+    }
+
+    private static void Require(bool condition, string problem)
+    {
+        if (!condition)
+            throw new SkinException(problem);
+    }
+
+    [GeneratedRegex(@"\A[\w-]+\.(png|jpg)\z", RegexOptions.IgnoreCase)]
+    private static partial Regex ImageName();
+
+    [GeneratedRegex(@"\A[\w-]+\z")]
+    private static partial Regex FolderName();
+}

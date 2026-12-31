@@ -21,11 +21,12 @@
         <converters:FilePathToBitmapConverter x:Key="FilePathToBitmapConverter" />
     </Window.Resources>
 
-    <Grid>
+    <Grid x:Name="RootGrid">
         <!-- Window resize handles — thin transparent strips on each edge + corner.
              ZIndex=15 puts them above the floating titlebar (ZIndex=10) so they're
              always reachable; the center cell is empty so content is not blocked. -->
-        <Grid ZIndex="15"
+        <Grid x:Name="ResizeGrips"
+              ZIndex="15"
               ColumnDefinitions="6,*,6"
               RowDefinitions="6,*,6"
               IsVisible="{Binding IsNotBigScreenMode}">
@@ -45,7 +46,8 @@
         <ContentControl x:Name="MainContent" Content="{Binding CurrentView}" ZIndex="0" />
 
         <!-- Floating Title Bar (overlays content) -->
-        <Grid VerticalAlignment="Top"
+        <Grid x:Name="TitleBar"
+              VerticalAlignment="Top"
               Height="40"
               ZIndex="10"
               ColumnDefinitions="Auto,Auto,*,Auto,Auto">
@@ -113,7 +115,8 @@
                     <Icon Type="Regular" Value="ArrowCircleUp" Width="18" Height="18" Foreground="{DynamicResource AccentTextBrush}" />
                 </Button>
 
-                <Button Classes="Primary"
+                <Button x:Name="ProfileButton"
+                        Classes="Primary"
                         Padding="8,4">
                     <Button.Flyout>
                         <MenuFlyout Placement="BottomEdgeAlignedRight">
