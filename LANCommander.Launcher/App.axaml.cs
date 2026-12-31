@@ -147,7 +147,8 @@ public partial class App : Application
                 // launcher process (the pipe), from this one's command line, and from macOS, which sends
                 // them to the running app as open-URL events rather than starting another process
                 var protocolLogger = Services.GetRequiredService<ILogger<ProtocolRequestHandler>>();
-                _ = Task.Run(() => ProtocolHandlerRegistration.Register(protocolLogger));
+                if (!SingleInstanceService.IsIsolated)
+                    _ = Task.Run(() => ProtocolHandlerRegistration.Register(protocolLogger));
 
                 var protocolHandler = Services.GetRequiredService<ProtocolRequestHandler>();
                 protocolHandler.Attach(mainViewModel, mainWindow.RestoreFromTray);

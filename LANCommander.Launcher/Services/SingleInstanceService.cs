@@ -29,9 +29,22 @@ public class SingleInstanceService : IDisposable
     /// The pipe a second launcher hands its request to. On Unix it is a socket under the shared temp
     /// directory, so it carries the user's name to keep two users' launchers apart.
     /// </summary>
-    internal static readonly string DefaultPipeName = OperatingSystem.IsWindows()
+    internal static readonly string DefaultPipeName = (OperatingSystem.IsWindows()
         ? "lancommander-launcher"
-        : $"lancommander-launcher-{Environment.UserName}";
+        : $"lancommander-launcher-{Environment.UserName}") + (IsIsolated ? $"-{Environment.ProcessId}" : "");
+
+    /// <summary>
+    /// A development run beside an installed launcher: Debug builds started with <c>LANCOMMANDER_ISOLATED=1</c>
+    /// and a data directory of their own share no lock or pipe with it, and leave its link handler alone.
+    /// </summary>
+    public static bool IsIsolated =>
+#if DEBUG
+        Environment.GetEnvironmentVariable("LANCOMMANDER_ISOLATED") == "1"
+        && !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(SDK.AppPaths.DataDirectoryEnvironmentVariable));
+#else
+        false;
+#endif
+
     private const string OpenUrlPrefix = "open-url:";
 
     /// <summary>Messages kept while the launcher starts. Past this the oldest are dropped.</summary>
@@ -86,6 +99,9 @@ public class SingleInstanceService : IDisposable
     /// </summary>
     public static bool TryAcquireInstanceLock()
     {
+        if (IsIsolated)
+            return true;
+
         if (OperatingSystem.IsWindows())
         {
             _instanceMutex = new Mutex(initiallyOwned: true, MutexName, out var createdNew);

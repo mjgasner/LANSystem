@@ -25,7 +25,7 @@ This is a fork of LANCommander. Follow docs/LAN_SYSTEM_SPEC.md and docs/TODO.md;
 - dotnet build LANCommander.Server
 - dotnet build LANCommander.Launcher
 - dotnet run --project LANCommander.Server
-- Launcher: dotnet run --project LANCommander.Launcher (upstream removed the `net10.0-windows10.0.19041.0` target, so no `-f`). A normal start shares a lock with any installed launcher and takes over `lancommander://` links.
+- Launcher: dotnet run --project LANCommander.Launcher (upstream removed the `net10.0-windows10.0.19041.0` target, so no `-f`). A normal start shares a lock with any installed launcher and takes over `lancommander://` links. To run a Debug build beside one, set `LANCOMMANDER_ISOLATED=1` and `LANCOMMANDER_DATA_DIR` to a scratch folder.
 - Known test results and failures: docs/BASELINE_TEST_RESULTS.md
 - Identify actual test projects and run appropriate tests, recording exact commands, errors, environment and results.
 - Different launcher framework targets may have separate local Data folders; development launcher/server versions must match.
