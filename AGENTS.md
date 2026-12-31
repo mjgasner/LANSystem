@@ -34,7 +34,7 @@ This is a fork of LANCommander. Follow docs/LAN_SYSTEM_SPEC.md and docs/TODO.md;
 - Prefer plugins, services and interfaces over rewriting core LANCommander code.
 - Keep source code, persistence/storage, API, UI and skin definitions separate.
 - Keep skins declarative and non-executable; provide crash-safe default/fallback.
-- Do not distribute a fork build until self-updating no longer offers official LANCommander releases (docs/TODO.md M0.17).
+- Self-updating must only ever offer this fork's own releases (`LANCommander.SDK/Updating/ForkReleases.cs`, docs/UPSTREAM_STRATEGY.md). Keep that when merging upstream.
 - Preserve MIT and third-party license notices. Avoid committing game binaries, user saves, passwords, secrets or build outputs.
 - Do not delete user saves, downgrade shared runtimes or run destructive migration/install operations without explicit approval.
 - Never claim a tested result without actual execution.

@@ -39,7 +39,7 @@ Both sides depend on `LANCommander.SDK`, so their versions must be kept close: a
 | Live connections | `LANCommander.Server/Startup/SignalR.cs`: RPC, chat, game servers, logging, script debugger |
 | Logic and records | `LANCommander.Server.Services/`, `LANCommander.Server.Data/Models/` |
 | Import and export | `LANCommander.Server.ImportExport/` |
-| Self-update | `LANCommander.Server.Services/GitHubService.cs` and `UpdateService.cs`; the release source is fixed to `LANCommander/LANCommander` |
+| Self-update | `LANCommander.Server.Services/GitHubService.cs` and `UpdateService.cs`; the release source is this fork's repository (`LANCommander.SDK/Updating/ForkReleases.cs`) |
 
 ## Reused capabilities, by later milestone
 

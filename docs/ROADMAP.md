@@ -14,6 +14,5 @@ Order and reasons. Tasks and their state are in TODO.md.
 
 ## Next
 
-1. **M0.17, self-update.** Small, and required before any PC but the test PC runs a fork build.
-2. **M1**, in this order: a skin picker with the choice saved, a leaner page layout inside skins, tests on an old PC, then more skins and a guide for making them.
-3. **M3 voting** as a server plugin can run alongside M1, since the two share no code.
+1. **M1**, in this order: a skin picker with the choice saved, a leaner page layout inside skins, tests on an old PC, then more skins and a guide for making them.
+2. **M3 voting** as a server plugin can run alongside M1, since the two share no code.

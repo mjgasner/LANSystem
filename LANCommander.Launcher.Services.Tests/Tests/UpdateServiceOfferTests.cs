@@ -35,8 +35,22 @@ public class UpdateServiceOfferTests
         };
     }
 
-    private static CheckForUpdateResponse Offer(string sha256) =>
-        new() { UpdateAvailable = true, Version = "999.0.0", Sha256 = sha256 };
+    private static CheckForUpdateResponse Offer(string sha256, string version = "999.0.0-lan.1") =>
+        new() { UpdateAvailable = true, Version = version, Sha256 = sha256 };
+
+    /// <summary>A server running official LANCommander offers official launchers, which would replace the fork's.</summary>
+    [Theory]
+    [InlineData("999.0.0")]
+    [InlineData("999.0.0-rc.1")]
+    public async Task An_official_release_is_not_taken(string version)
+    {
+        var updates = CreateSubject();
+        _answers.Enqueue(Offer("aaaa", version));
+
+        (await updates.CheckForUpdateAsync()).ShouldBeNull();
+
+        updates.IsUpdateAvailable.ShouldBeFalse();
+    }
 
     [Fact]
     public async Task A_no_update_answer_withdraws_the_earlier_offer()

@@ -16,7 +16,7 @@
 
 ## Keeping merges easy
 
-- Put new work in new files. Current changes to upstream's launcher files are four element names in `MainWindow.axaml`, one line in `App.axaml.cs`, and the fix below.
+- Put new work in new files. Current changes to upstream files are four element names in `MainWindow.axaml`, one line in `App.axaml.cs`, the update source in `GitHubService.cs`, one check in the launcher's `UpdateService.cs`, and the fix below.
 - Don't rename or reformat upstream code, projects or namespaces.
 - Prefer a plugin when its extension points are enough.
 - Keep fixes to upstream code in their own commits so they can be offered upstream. Offering one needs Mike's approval.
@@ -27,8 +27,10 @@
 
 ## Versions and releases
 
-- Fork builds use upstream's version with a suffix, such as `2.2.2-lan.1`. Not in use yet.
-- No fork build is given to anyone until self-updating stops offering official builds (TODO M0.17).
+- A fork release built on upstream 2.2.2 is versioned `2.2.3-lan.1`, then `2.2.3-lan.2`. That sorts above 2.2.2 and below upstream's 2.2.3; `2.2.2-lan.1` would sort *below* 2.2.2. No release has been made yet.
+- The fork updates itself only to releases in its own repository with the `lan` marker (`LANCommander.SDK/Updating/ForkReleases.cs`). The server looks nowhere else, and the launcher declines official versions a server offers.
+- Until a fork release exists, a fork server lists no launchers to download unless some are placed in its launcher folder.
+- An official launcher or server doesn't know these rules. It can move to a fork build only when someone installs one.
 
 ## Licences
 
