@@ -70,3 +70,12 @@ Performance on older hardware has not been measured.
 |---|---|---|
 | Launcher.Tests | 491 / 11 / 0 | 12 new tests pass; same number of failures, none in new code |
 | Launcher.Services.Tests | 329 / 1 / 0 | Same number of failures; the new SQLite test passes, and fails without the fix |
+
+## Skin prototype on Windows (preview mode, 2026-12-31)
+
+Windows 11 at 125% scale, commit `80505853`. The PC was locked.
+
+- The window takes the skin's shape: all 5 sampled gaps are outside its region. The menu opens beside its button.
+- Position, size, shape and footer survive maximize, minimize and restore. The standard title bar shows while maximized.
+- One run each, on different pages: 305 MB private memory with the skin, 232 MB with the standard window.
+- **Not checked:** real screenshots, mouse input, clicks through the gaps, other display scales, big screen mode, older PCs, a run against a server.

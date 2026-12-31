@@ -23,8 +23,8 @@
 - [x] **M0.12 Create UPSTREAM_STRATEGY.md**, establishing merge/rebase policy, branching/version strategy, copyright and third-party license constraints.
 - [x] **M0.13 Create ROADMAP.md and BASELINE_TEST_RESULTS.md** using measured results, not assumptions.
 - [x] **M0.14 Design SKIN_ENGINE_DESIGN.md:** Avalonia window shape/transparency, click/drag masks, layered artwork, binding model, low-end graphics fallbacks, and the small core window change skins need (plugins alone cannot reshape the main window).
-- [ ] **M0.15 Prototype one safe skin integration point** without replacing launcher, then test with live game data. The Reactor skin works in preview mode (SKIN_ENGINE_DESIGN.md); a run against a server remains.
-- [ ] **M0.16 Produce reviewable PR and report** changes, baseline tests, blockers, recommended M1 task. Preserve functioning upstream code.
+- [ ] **M0.15 Prototype one safe skin integration point** without replacing launcher, then test with live game data. The Reactor skin works in preview mode on Linux and Windows (SKIN_ENGINE_DESIGN.md). A run against a server remains, and on Windows real screenshots, mouse input and click-through.
+- [x] **M0.16 Produce reviewable PR and report** changes, baseline tests, blockers, recommended M1 task. Preserve functioning upstream code.
 - [ ] **M0.17 Stop self-updating from offering official builds.** Point it at this fork's releases or disable it, for both server and launcher, before giving anyone a fork build. Test with a packaged release build; debug builds have self-update turned off.
 
 ## M1 — Mandatory extreme freeform Winamp/WMP XP skin engine
