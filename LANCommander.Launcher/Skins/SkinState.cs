@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Collections.Specialized;
 using System.ComponentModel;
 using System.Linq;
 using System.Threading.Tasks;
@@ -125,6 +126,12 @@ internal sealed class SkinState : IDisposable
 
     /// <summary>The game already asked for since the library came on show, so one that can't be opened isn't retried forever.</summary>
     private Guid _requested;
+
+    /// <summary>The game last chosen. Filling the list again clears its selection, sometimes before the choice has opened.</summary>
+    private Guid _chosen;
+
+    private INotifyCollectionChanged? _followedGames;
+    private bool _listChanged;
 
     private IReadOnlyList<GameItemViewModel>? _historyFor;
     private string? _historyAt;
@@ -378,6 +385,9 @@ internal sealed class SkinState : IDisposable
         if (_presence != null)
             _presence.Changed -= OnPresenceChanged;
 
+        if (_followedGames != null)
+            _followedGames.CollectionChanged -= OnGamesChanged;
+
         foreach (var followed in _followed)
             followed.PropertyChanged -= OnChanged;
 
@@ -470,16 +480,15 @@ internal sealed class SkinState : IDisposable
         // Reloading or filtering the list empties its selection, or leaves one that is no longer in it
         if (library.SelectedGame is not { } current || !library.Games.Contains(current))
         {
-            var wanted = Game?.Id ?? library.RecentlyPlayedGames.FirstOrDefault()?.Id;
-            var item = library.Games.FirstOrDefault(g => g.Id == wanted) ?? (Game == null ? library.Games[0] : null);
+            GameItemViewModel? Find(Guid? id) => id is { } wanted ? library.Games.FirstOrDefault(g => g.Id == wanted) : null;
 
-            library.SelectedGame = item;
-
-            if (item == null)
-                return;
+            // With the last game filtered out, the first one left takes its place, so the game on show is always in the list
+            library.SelectedGame = Find(_chosen) ?? Find(Game?.Id) ?? Find(library.RecentlyPlayedGames.FirstOrDefault()?.Id) ?? library.Games[0];
         }
 
         var selected = library.SelectedGame!.Id;
+
+        _chosen = selected;
 
         // The library page itself has no game: open the last one again, which also follows whether it's running
         if (selected == _requested || selected == Game?.Id && Shell.ContentView is GameDetailViewModel)
@@ -494,8 +503,19 @@ internal sealed class SkinState : IDisposable
     {
         _openTimer.Stop();
 
-        if (!_disposed && IsLibraryContent && Library is { SelectedGame: { } game } library)
-            library.ViewGameDetailsCommand.Execute(game);
+        if (_disposed || !IsLibraryContent || Library is not { } library)
+            return;
+
+        // The list was being filled again just then; ask anew once it has a choice
+        if (library.SelectedGame is not { } game)
+        {
+            _requested = Guid.Empty;
+            return;
+        }
+
+        // Going back from the depot leaves this set, and the game would open as one of the depot's
+        Shell.IsDepotActive = false;
+        library.ViewGameDetailsCommand.Execute(game);
     }
 
     /// <summary>Reads the play sessions again when the library reloads and when a game's last session changes.</summary>
@@ -548,6 +568,23 @@ internal sealed class SkinState : IDisposable
         Changed?.Invoke();
     }
 
+    /// <summary>The list is refilled one game at a time, so this waits until it's done.</summary>
+    private void OnGamesChanged(object? sender, NotifyCollectionChangedEventArgs e)
+    {
+        if (_listChanged)
+            return;
+
+        _listChanged = true;
+
+        Dispatcher.UIThread.Post(() =>
+        {
+            _listChanged = false;
+
+            if (!_disposed)
+                Refresh();
+        });
+    }
+
     /// <summary>Every sign-in builds new view models and game pages take turns, so listen to whichever are current.</summary>
     private void Follow()
     {
@@ -558,6 +595,19 @@ internal sealed class SkinState : IDisposable
             _showsLibrary ? Shell.GameDetailViewModel : null,
             _showsLibrary ? Shell.GameDetailViewModel?.ActionBar : null,
         }.OfType<INotifyPropertyChanged>().ToList();
+
+        var games = _showsLibrary ? Shell.LibraryViewModel?.Games : null;
+
+        if (!ReferenceEquals(games, _followedGames))
+        {
+            if (_followedGames != null)
+                _followedGames.CollectionChanged -= OnGamesChanged;
+
+            if (games != null)
+                games.CollectionChanged += OnGamesChanged;
+
+            _followedGames = games;
+        }
 
         if (current.SequenceEqual(_followed))
             return;

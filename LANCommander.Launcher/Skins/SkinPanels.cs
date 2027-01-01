@@ -237,6 +237,10 @@ internal static class SkinPanels
         {
             if (!ReferenceEquals(list.DataContext, state.Library))
                 list.DataContext = state.Library;
+
+            // The list drops a selection made while it is being refilled
+            if (state.Library is { SelectedGame: { } selected } library && !ReferenceEquals(list.SelectedItem, selected) && library.Games.Contains(selected))
+                list.SetCurrentValue(SelectingItemsControl.SelectedItemProperty, selected);
         });
 
         if (element.Insets is { Length: > 0 } insets)

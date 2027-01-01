@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -264,6 +265,72 @@ public class SkinLibraryTests : IDisposable
         var at = Center(save);
         Assert.True(new Rect(_window.Bounds.Size).Contains(at));
         Assert.True(_window.InputHitTest(at) is Visual hit && (hit == save || save.IsVisualAncestorOf(hit)));
+    }
+
+    [AvaloniaFact]
+    public async Task FilteringKeepsTheListAndTheGameTogether()
+    {
+        Open();
+
+        void AssertTogether(string step)
+        {
+            var list = Layer.GetVisualDescendants().OfType<ListBox>().First();
+
+            Assert.True(Library.SelectedGame != null, $"{step}: no game chosen");
+            Assert.True(Library.Games.Contains(Library.SelectedGame!), $"{step}: the chosen game isn't in the list");
+            Assert.True(ReferenceEquals(Library.SelectedGame, list.SelectedItem), $"{step}: the chosen game isn't highlighted");
+            Assert.True(Library.SelectedGame!.Id == Shell.GameDetailViewModel.Id, $"{step}: {Shell.GameDetailViewModel.Title} is on show, not {Library.SelectedGame.Title}");
+            Assert.False(ShowsPage, $"{step}: left the library");
+        }
+
+        // The fixture has no database to open games from, so do that part here
+        async Task Settle()
+        {
+            await Task.Delay(300);
+
+            if (Library.SelectedGame is { } game && game.Id != Shell.GameDetailViewModel.Id)
+                Shell.OnGameSelected(Library, new SDK.Models.Game { Id = game.Id, Title = game.Title });
+
+            await Task.Delay(100);
+            _window.UpdateLayout();
+        }
+
+        async Task Choose(string title)
+        {
+            var row = Layer.GetVisualDescendants().OfType<ListBoxItem>()
+                .First(i => i.IsEffectivelyVisible && (i.DataContext as GameItemViewModel)?.Title.StartsWith(title) == true);
+
+            Click(Center(row));
+            Assert.StartsWith(title, Library.SelectedGame?.Title);
+            await Settle();
+            AssertTogether($"choosing {title}");
+        }
+
+        Library.ShowInstalledOnly = true;
+        await Settle();
+        AssertTogether("installed only");
+        await Choose("Doom");
+
+        // Leaves out the game on show
+        Library.ShowInstalledOnly = false;
+        Library.SelectedGenre = Library.AvailableGenres.First(g => g.Name == "Real-Time Strategy");
+        await Settle();
+        AssertTogether("genre");
+        await Choose("StarCraft");
+
+        // A reload makes new items for the same games
+        Library.SeedFixture(FixtureGames.Library.Select(g => g.ToItem(libraryBadge: false)));
+        await Settle();
+        AssertTogether("reload");
+        Assert.Equal("StarCraft", Library.SelectedGame!.Title);
+
+        // One between choosing a game and its opening
+        Click(Center(Layer.GetVisualDescendants().OfType<ListBoxItem>().First(i => i.IsEffectivelyVisible && !i.IsSelected)));
+        var chosen = Library.SelectedGame.Title;
+        Library.SeedFixture(FixtureGames.Library.Select(g => g.ToItem(libraryBadge: false)));
+        await Settle();
+        AssertTogether("reload while opening");
+        Assert.Equal(chosen, Library.SelectedGame!.Title);
     }
 
     private bool Shows(string text) => Layer.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == text && t.IsEffectivelyVisible);
