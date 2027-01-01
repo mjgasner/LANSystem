@@ -5,6 +5,7 @@ using System.Linq;
 using System.Runtime.CompilerServices;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Data;
 using Avalonia.Data.Converters;
 using Avalonia.Input;
@@ -216,6 +217,7 @@ public static class GameContextMenu
         items.Add(Separator(vm, "IsInstalled"));
         items.Add(Item("Verify Files", vm, "VerifyFilesCommand", visiblePath: "IsInstalled", enabledPath: "IsVerifyingFiles", enabledInvert: true));
         items.Add(Destructive(Item("Uninstall", vm, "UninstallCommand", visiblePath: "IsInstalled", enabledPath: "CanUninstall")));
+        items.Add(FavoriteItem(vm));
         items.Add(Item("Add to Library", vm, "AddToLibraryCommand", visiblePath: "IsInLibrary", visibleInvert: true));
         items.Add(Destructive(Item("Remove from Library", vm, "RemoveFromLibraryCommand", enabledPath: "IsInLibrary")));
 
@@ -302,6 +304,15 @@ public static class GameContextMenu
                 Source = vm,
                 Converter = enabledInvert ? Invert : null,
             });
+
+        return item;
+    }
+
+    private static MenuItem FavoriteItem(GameActionBarViewModel vm)
+    {
+        var item = Item(vm.FavoriteLabel, vm, "ToggleFavoriteCommand", visiblePath: "IsInLibrary");
+
+        item.Bind(HeaderedSelectingItemsControl.HeaderProperty, new Binding("FavoriteLabel") { Source = vm });
 
         return item;
     }

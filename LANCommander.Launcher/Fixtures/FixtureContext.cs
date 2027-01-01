@@ -177,6 +177,7 @@ public sealed class FixtureContext : IDisposable
         services.AddSingleton<ITaskbarProgressService, FixtureTaskbarProgressService>();
         services.AddSingleton<NotificationService>();
         services.AddSingleton<TaskbarProgressService>();
+        services.AddSingleton<FavoriteGames>();
         services.AddSingleton<INavigationService, NavigationService>();
         services.AddSingleton<IViewRegistry>(_ => App.CreateViewRegistry());
 

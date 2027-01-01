@@ -29,6 +29,7 @@ public static class SkinActions
     public const string Refresh = "library.refresh";
     public const string Filter = "library.filter";
     public const string Installed = "library.installed";
+    public const string Favorites = "library.favorites";
     public const string Previous = "library.previous";
     public const string Next = "library.next";
     public const string Random = "library.random";
@@ -43,11 +44,13 @@ public static class SkinActions
     public const string Verify = "game.verify";
     public const string Folder = "game.folder";
     public const string Manual = "game.manual";
+    public const string Favorite = "game.favorite";
 
     public static readonly IReadOnlySet<string> All = new HashSet<string>
     {
         Minimize, Maximize, Menu, Close, Library, Depot, Downloads, Settings, Back, Refresh, Filter, Installed, Previous,
         Next, Random, Search, Chat, Primary, Play, Stop, GameMenu, GamePage, Manage, Verify, Folder, Manual,
+        Favorites, Favorite,
     };
 }
 
@@ -93,12 +96,13 @@ public static class SkinViews
     public const string LibrarySearch = "library.search";
     public const string RecentlyPlayed = "library.recent";
     public const string MostPlayed = "library.mostPlayed";
+    public const string Favorites = "library.favorites";
     public const string GameCover = "game.cover";
     public const string Playing = "players.playing";
 
     public static readonly IReadOnlySet<string> All = new HashSet<string>
     {
-        LibraryList, LibrarySearch, RecentlyPlayed, MostPlayed, GameCover, Playing,
+        LibraryList, LibrarySearch, RecentlyPlayed, MostPlayed, Favorites, GameCover, Playing,
     };
 }
 
@@ -129,6 +133,9 @@ internal sealed class SkinState : IDisposable
 
     /// <summary>The game last chosen. Filling the list again clears its selection, sometimes before the choice has opened.</summary>
     private Guid _chosen;
+
+    /// <summary>A game to choose as soon as the list has it.</summary>
+    private Guid _wanted;
 
     private INotifyCollectionChanged? _followedGames;
     private bool _listChanged;
@@ -209,7 +216,7 @@ internal sealed class SkinState : IDisposable
         SkinValues.DownloadDetail => ActiveDownload?.CurrentProgressText,
         SkinValues.LibraryCount => Library?.Games.Count.ToString("N0"),
         SkinValues.LibraryInstalled => Library?.Games.Count(g => g.IsInstalled).ToString("N0"),
-        SkinValues.LibraryFilter => Library is not { } library ? null : library.SelectedGenre?.Name ?? (library.ShowInstalledOnly ? "Installed" : "All Games"),
+        SkinValues.LibraryFilter => Library is not { } library ? null : library.SelectedGenre?.Name ?? (library.ShowFavoritesOnly ? "Favorites" : library.ShowInstalledOnly ? "Installed" : "All Games"),
         SkinValues.LibraryPosition => Position() is >= 0 and var index ? $"{index + 1:N0} / {Library!.Games.Count:N0}" : null,
         SkinValues.PlayTime => SkinPlayHistory.Hours(TimeSpan.FromTicks(History.Sum(g => g.Played.Ticks))),
         SkinValues.PlayersPlaying => Playing.Count.ToString("N0"),
@@ -267,6 +274,11 @@ internal sealed class SkinState : IDisposable
                 Library!.ShowInstalledOnly = !Library.ShowInstalledOnly;
                 return true;
 
+            case SkinActions.Favorites:
+                ShowLibrary();
+                Library!.ShowFavoritesOnly = !Library.ShowFavoritesOnly;
+                return true;
+
             case SkinActions.Previous:
                 ShowLibrary(keepGamePage: true);
                 Step(-1);
@@ -309,6 +321,7 @@ internal sealed class SkinState : IDisposable
         SkinActions.Verify => Game?.ActionBar.VerifyFilesCommand,
         SkinActions.Folder => Game?.ActionBar.BrowseFilesCommand,
         SkinActions.Manual => Game?.ActionBar.OpenFirstManualCommand,
+        SkinActions.Favorite => Game?.ActionBar.ToggleFavoriteCommand,
         _ => null,
     };
 
@@ -320,7 +333,7 @@ internal sealed class SkinState : IDisposable
         SkinActions.Library => Shell.AreUserLibrariesEnabled,
         SkinActions.Refresh => !Shell.IsOfflineMode && !Shell.IsSyncing,
         SkinActions.Back => _showGamePage || !IsLibraryMode && _navigation?.CanGoBack == true,
-        SkinActions.Installed or SkinActions.Filter or SkinActions.Search => Library != null,
+        SkinActions.Installed or SkinActions.Favorites or SkinActions.Filter or SkinActions.Search => Library != null,
         SkinActions.Previous or SkinActions.Next or SkinActions.Random => Library?.Games.Count > 1,
         _ when action.StartsWith("game.", StringComparison.Ordinal) => IsGameEnabled(action),
         _ => true,
@@ -354,6 +367,8 @@ internal sealed class SkinState : IDisposable
         SkinActions.Downloads => Shell.ContentView is DownloadQueueViewModel,
         SkinActions.Settings => Shell.ContentView is SettingsViewModel,
         SkinActions.Installed => Library?.ShowInstalledOnly == true,
+        SkinActions.Favorites => Library?.ShowFavoritesOnly == true,
+        SkinActions.Favorite => Game?.ActionBar.IsFavorite == true,
         _ => false,
     };
 
@@ -363,11 +378,15 @@ internal sealed class SkinState : IDisposable
         if (Library is not { } library)
             return;
 
-        // Through the list when it's there, so both always show the same game
+        // Through the list, so both always show the same game. One that's filtered out clears the filters, and is
+        // chosen once it's back: the search filter takes a moment.
         if (library.Games.FirstOrDefault(g => g.Id == gameId) is { } item)
             library.SelectedGame = item;
         else
-            _ = Shell.NavigateToGameByIdAsync(gameId);
+        {
+            _wanted = gameId;
+            library.ClearFiltersCommand.Execute(null);
+        }
     }
 
     public void Dispose()
@@ -476,6 +495,12 @@ internal sealed class SkinState : IDisposable
 
         if (!IsLibraryContent || library.Games.Count == 0)
             return;
+
+        if (library.Games.FirstOrDefault(g => g.Id == _wanted) is { } wanted)
+        {
+            _wanted = Guid.Empty;
+            library.SelectedGame = wanted;
+        }
 
         // Reloading or filtering the list empties its selection, or leaves one that is no longer in it
         if (library.SelectedGame is not { } current || !library.Games.Contains(current))

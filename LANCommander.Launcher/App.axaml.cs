@@ -476,6 +476,7 @@ public partial class App : Application
         });
         services.AddSingleton<NotificationService>();
         services.AddSingleton<TaskbarProgressService>();
+        services.AddSingleton<FavoriteGames>();
         services.AddSingleton<TaskbarAttentionService>();
         services.AddSingleton<NotificationSoundPlayer>();
         services.AddSingleton<ChatAvatarCache>();

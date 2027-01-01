@@ -135,6 +135,9 @@
                         <ToggleButton IsChecked="{Binding ShowInstalledOnly}"
                                       Content="Installed Only"
                                       HorizontalAlignment="Stretch" />
+                        <ToggleButton IsChecked="{Binding ShowFavoritesOnly}"
+                                      Content="Favorites Only"
+                                      HorizontalAlignment="Stretch" />
                     </StackPanel>
 
                 </WrapPanel>

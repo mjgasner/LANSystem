@@ -41,6 +41,8 @@ internal static class SkinPanels
 
             return games.Select(g => new Row(g.Id, g.Title, SkinPlayHistory.Hours(g.Played), g.Played / games[0].Played)).ToList();
         }, state),
+        SkinViews.Favorites => CreateRows(skin, element, "Star a game to keep it here", updates, () => (state.Library?.FavoriteGames ?? [])
+            .Select(g => new Row(g.Id, g.Title, g.IsInstalled ? null : "Get", null)).ToList(), state, scrolls: true),
         _ => CreateRows(skin, element, "Nothing played yet", updates, () => state.History
             .Select(g => new Row(g.Id, g.Title, SkinPlayHistory.When(g.LastPlayed, state.Now), null)).ToList(), state),
     };
@@ -72,11 +74,14 @@ internal static class SkinPanels
             return item;
         }
 
-        menu.Items.Add(Item("All Games", library.SelectedGenre == null && !library.ShowInstalledOnly, () =>
+        menu.Items.Add(Item("All Games", library.SelectedGenre == null && !library.ShowInstalledOnly && !library.ShowFavoritesOnly, () =>
         {
             library.SelectedGenre = null;
             library.ShowInstalledOnly = false;
+            library.ShowFavoritesOnly = false;
         }));
+
+        menu.Items.Add(Item("Favorites", library.ShowFavoritesOnly, () => library.ShowFavoritesOnly = !library.ShowFavoritesOnly));
 
         menu.Items.Add(Item("Installed", library.ShowInstalledOnly, () => library.ShowInstalledOnly = !library.ShowInstalledOnly));
 
@@ -435,11 +440,15 @@ internal static class SkinPanels
     /// <param name="Share">Drawn as a bar when set, from 0 to 1.</param>
     private sealed record Row(Guid GameId, string Title, string? Detail, double? Share);
 
-    /// <summary>As many rows as fit, each opening its game.</summary>
-    private static Control CreateRows(Skin skin, SkinElement element, string empty, List<Action> updates, Func<IReadOnlyList<Row>> read, SkinState state)
+    /// <summary>As many rows as fit, or all of them if the panel scrolls, each opening its game.</summary>
+    private static Control CreateRows(Skin skin, SkinElement element, string empty, List<Action> updates, Func<IReadOnlyList<Row>> read, SkinState state, bool scrolls = false)
     {
         var panel = new StackPanel();
         var fits = Math.Max(1, (int)(element.Rect[3] / element.RowHeight));
+
+        if (scrolls)
+            fits = int.MaxValue;
+
         IReadOnlyList<Row>? shown = null;
 
         updates.Add(() =>
@@ -463,6 +472,9 @@ internal static class SkinPanels
             for (var i = 0; i < rows.Count; i++)
                 panel.Children.Add(CreateRow(skin, element, rows[i], i, state));
         });
+
+        if (scrolls)
+            return new ScrollViewer { Content = panel, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Hidden };
 
         return panel;
     }

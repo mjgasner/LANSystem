@@ -5,10 +5,12 @@ using System.Linq;
 using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using CommunityToolkit.Mvvm.Messaging;
 using LANCommander.Launcher.ViewModels.Components;
 using LANCommander.Launcher.Services;
 using LANCommander.Launcher.Settings.Enums;
 using LANCommander.SDK.Enums;
+using LANCommander.SDK.Extensions;
 using LANCommander.SDK.Services;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -20,6 +22,7 @@ public partial class LibraryViewModel : GamesCollectionViewModel
 {
     private readonly IServiceProvider _serviceProvider;
     private readonly ILogger<LibraryViewModel> _logger;
+    private readonly FavoriteGames _favorites;
 
     public override string ViewTitle => "My Library";
     public override bool ShowInLibraryFilter => false;
@@ -41,11 +44,30 @@ public partial class LibraryViewModel : GamesCollectionViewModel
     {
         _serviceProvider = serviceProvider;
         _logger = serviceProvider.GetRequiredService<ILogger<LibraryViewModel>>();
+        _favorites = serviceProvider.GetRequiredService<FavoriteGames>();
+        WeakReferenceMessenger.Default.Register<LibraryViewModel, FavoriteGames.Changed>(this, static (library, _) => library.OnFavoritesChanged());
+
         // Default to List view for library
         SelectedViewType = GameViewType.List;
     }
 
     public override Task LoadGamesAsync() => LoadLibraryAsync();
+
+    /// <summary>The favorites among the library's games, whatever the filters.</summary>
+    public IReadOnlyList<GameItemViewModel> FavoriteGames => _allGames
+        .Where(g => IsFavorite(g.Id))
+        .OrderByTitle(g => string.IsNullOrWhiteSpace(g.SortTitle) ? g.Title : g.SortTitle, SortDirection.Ascending)
+        .ToList();
+
+    protected override bool IsFavorite(Guid gameId) => _favorites.Contains(gameId);
+
+    private void OnFavoritesChanged()
+    {
+        if (ShowFavoritesOnly)
+            ApplyFilters();
+
+        OnPropertyChanged(nameof(FavoriteGames));
+    }
 
     [RelayCommand]
     private async Task LoadLibraryAsync()

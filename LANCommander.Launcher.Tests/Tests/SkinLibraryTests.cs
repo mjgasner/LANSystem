@@ -333,6 +333,55 @@ public class SkinLibraryTests : IDisposable
         Assert.Equal(chosen, Library.SelectedGame!.Title);
     }
 
+    [AvaloniaFact]
+    public void FavoritesAreKeptListedAndFiltered()
+    {
+        Open();
+
+        var bar = Shell.GameDetailViewModel.ActionBar;
+        var title = Shell.GameDetailViewModel.Title;
+        var state = Layer.State;
+
+        Assert.Empty(Library.FavoriteGames);
+
+        try
+        {
+            Assert.True(state.Run(SkinActions.Favorite));
+            Assert.True(state.IsSelected(SkinActions.Favorite));
+            Assert.Equal("Remove from Favorites", bar.FavoriteLabel);
+            Assert.Equal([title], Library.FavoriteGames.Select(g => g.Title));
+
+            state.Run(SkinActions.Favorites);
+            Assert.Equal([title], Library.Games.Select(g => g.Title));
+            Assert.Equal("Favorites", state.Text(SkinValues.LibraryFilter));
+        }
+        finally
+        {
+            bar.ToggleFavoriteCommand.Execute(null);
+        }
+
+        Assert.Empty(Library.FavoriteGames);
+        Assert.Empty(Library.Games);
+    }
+
+    [AvaloniaFact]
+    public void OpeningAGameThatIsFilteredOutBringsItBack()
+    {
+        Open();
+
+        Library.SelectedGenre = Library.AvailableGenres.First(g => g.Name == "Real-Time Strategy");
+        Dispatcher.UIThread.RunJobs();
+
+        var quake = FixtureGames.Quake3;
+        Assert.DoesNotContain(Library.Games, g => g.Id == quake.Id);
+
+        Layer.State.Open(quake.Id);
+        Dispatcher.UIThread.RunJobs();
+
+        Assert.Null(Library.SelectedGenre);
+        Assert.Equal(quake.Id, Library.SelectedGame?.Id);
+    }
+
     private bool Shows(string text) => Layer.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == text && t.IsEffectivelyVisible);
 
     private void Open(string fixture = "Skin.Orbital")
