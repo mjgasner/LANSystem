@@ -1251,6 +1251,9 @@
     40,
     40
    ],
+   "when": [
+    "library"
+   ],
    "animate": [
     {
      "kind": "pulse",
@@ -1273,6 +1276,9 @@
     36,
     36
    ],
+   "when": [
+    "library"
+   ],
    "animate": [
     {
      "kind": "pulse",
@@ -1294,6 +1300,9 @@
     451.0,
     38,
     38
+   ],
+   "when": [
+    "library"
    ],
    "animate": [
     {
@@ -1404,6 +1413,9 @@
     244.0,
     36,
     36
+   ],
+   "when": [
+    "library"
    ],
    "animate": [
     {

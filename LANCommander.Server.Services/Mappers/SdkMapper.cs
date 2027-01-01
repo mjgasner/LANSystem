@@ -98,7 +98,8 @@ namespace LANCommander.Server.Services.Mappers
                 Id = source.Id,
                 UserId = source.CreatedBy.Id,
                 UserName = source.CreatedBy.UserName,
-                SentOn = source.CreatedOn,
+                // Stored in UTC, which SQLite doesn't say when it's read back
+                SentOn = DateTime.SpecifyKind(source.CreatedOn, DateTimeKind.Utc),
                 Content = source.Content,
             };
 

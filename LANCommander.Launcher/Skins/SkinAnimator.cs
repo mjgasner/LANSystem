@@ -15,7 +15,7 @@ namespace LANCommander.Launcher.Skins;
 internal sealed class SkinAnimator : IDisposable
 {
     /// <summary>Smooth enough for glows and drifting, at less than half the cost of following the screen.</summary>
-    private static readonly TimeSpan Interval = TimeSpan.FromMilliseconds(40);
+    private static readonly TimeSpan Interval = TimeSpan.FromMilliseconds(50);
 
     private const int PathPoints = 240;
 
@@ -91,7 +91,10 @@ internal sealed class SkinAnimator : IDisposable
                 }
             }
 
-            (move.X, move.Y, turn.Angle, control.Opacity) = (x, y, angle, opacity);
+            (move.X, move.Y, turn.Angle) = (x, y, angle);
+
+            // In steps too small to see, so that a slow glow isn't drawn again every time
+            control.Opacity = Math.Round(opacity * 32) / 32;
         });
     }
 

@@ -244,6 +244,19 @@ public class ChatClient : IChatClient, HubChatClient, IDisposable
             await _hub.UpdateReadStatusAsync(thread.Id);
     }
 
+    /// <summary>
+    /// Messages are always sent with UTC times. Servers up to 2.2.2 put their own time zone on those of older messages,
+    /// without changing the time itself.
+    /// </summary>
+    internal static ChatMessage WithSentTime(ChatMessage message) => message.SentOn.Offset == TimeSpan.Zero ? message : new ChatMessage
+    {
+        Id = message.Id,
+        UserId = message.UserId,
+        UserName = message.UserName,
+        Content = message.Content,
+        SentOn = new DateTimeOffset(message.SentOn.DateTime, TimeSpan.Zero),
+    };
+
     public async Task<InfiniteResponse<ChatMessage>> GetMessagesAsync(Guid threadId, Guid? cursor, int count)
     {
         await EnsureConnectedAsync();
@@ -251,7 +264,11 @@ public class ChatClient : IChatClient, HubChatClient, IDisposable
         if (_hub == null)
             throw new InvalidOperationException("Chat hub is not connected");
         
-        return await _hub.GetMessagesAsync(threadId, cursor, count);
+        var messages = await _hub.GetMessagesAsync(threadId, cursor, count);
+
+        messages.Items = messages.Items?.Select(WithSentTime).ToList() ?? [];
+
+        return messages;
     }
 
     public async Task<int> GetUnreadMessageCountAsync(Guid threadId)

@@ -48,7 +48,7 @@ A folder with `skin.json` and PNG or JPEG files. `Assets/Skins/Reactor` is a fra
 - `pulse` fades the image in and out, and `path` sends it along SVG path data. Both are hidden while animations are off.
 - `float` drifts by `move` to each side, and `spin` turns. Without animations these images stay in their place.
 
-One clock at 25 frames a second moves everything. It stops while the window is minimized or hidden, while a game started from the launcher is being played, and when the user turns animations off with a `skin.animations` button. The choice is saved in the launcher's settings.
+One clock at 20 frames a second moves everything. It stops while the window is minimized or hidden, while a game started from the launcher is being played, and when the user turns animations off with a `skin.animations` button. The choice is saved in the launcher's settings.
 
 **Buttons** have an `action`, a `label` for tooltips and screen readers, an optional click `shape`, and images for `normal`, `hover`, `pressed`, `disabled` and `selected`. Only `normal` is required.
 

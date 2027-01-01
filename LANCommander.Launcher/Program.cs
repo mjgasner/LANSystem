@@ -144,7 +144,8 @@ class Program
             .UsePlatformDetect()
             .WithInterFont()
             .LogToTrace()
-            .WithRenderingOverrides();
+            .WithRenderingOverrides()
+            .WithSkinRendering();
 
     static async Task RunHeadlessAsync(string[] args)
     {

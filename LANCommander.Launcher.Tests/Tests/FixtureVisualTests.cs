@@ -49,7 +49,11 @@ public class FixtureVisualTests
         }
         finally
         {
-            window.Close();
+            // The main window only hides when it's closed
+            if (window is MainWindow main)
+                main.ExitApplication();
+            else
+                window.Close();
         }
     }
 
