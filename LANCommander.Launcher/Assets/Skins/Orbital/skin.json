@@ -1062,6 +1062,9 @@
     46,
     46
    ],
+   "when": [
+    "library"
+   ],
    "animate": [
     {
      "kind": "path",

@@ -99,7 +99,7 @@ Skin buttons are real buttons: Tab, Enter, gamepad navigation, screen reader nam
 ## Older PCs
 
 - Text keeps its normal size. Skins shrink to fit the screen down to 40%, and fit again when the screen changes; below that the standard window is used. Pages are laid out at least 900 wide and drawn smaller when the opening is narrower.
-- A skin without animations, or with them off, redraws nothing while idle. What Orbital's animations cost is in docs/TODO.md once measured.
+- A skin without animations, or with them off, redraws nothing while idle. Orbital's animations cost about 6% of one core on a desktop PC with an RTX 3090, against 2% with them off. Before only the changed areas were redrawn and the artwork stayed on the graphics card, it was 62%. Not measured on an older PC.
 - Artwork is held in memory decoded: Reactor's body takes about 14 MB, Orbital's about 34 MB and its page frame 17 MB at full size. Artwork is loaded no sharper than the sharpest screen can show, which on an ordinary screen is a quarter of that.
 - Cost on a dual-core PC with 4 GB and a hard drive is **not measured**.
 
