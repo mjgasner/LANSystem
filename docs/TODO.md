@@ -23,16 +23,16 @@
 - [x] **M0.12 Create UPSTREAM_STRATEGY.md**, establishing merge/rebase policy, branching/version strategy, copyright and third-party license constraints.
 - [x] **M0.13 Create ROADMAP.md and BASELINE_TEST_RESULTS.md** using measured results, not assumptions.
 - [x] **M0.14 Design SKIN_ENGINE_DESIGN.md:** Avalonia window shape/transparency, click/drag masks, layered artwork, binding model, low-end graphics fallbacks, and the small core window change skins need (plugins alone cannot reshape the main window).
-- [ ] **M0.15 Prototype one safe skin integration point** without replacing launcher, then test with live game data. The Reactor skin works in preview mode on Linux and Windows (SKIN_ENGINE_DESIGN.md). It also passed a run against a separate test server on Windows. The Orbital skin draws the library itself, at 16:9 with live panels for the list, game, downloads, history, players, favorites and one chat with everyone, and it is animated; every button is covered by headless tests. Still to check on an unlocked Windows desktop: real screenshots, mouse input and click-through.
+- [ ] **M0.15 Prototype one safe skin integration point** without replacing launcher, then test with live game data. The Reactor skin works in preview mode on Linux and Windows (SKIN_ENGINE_DESIGN.md). It also passed a run against a separate test server on Windows. The Orbital skin draws the library itself, as one 16:9 frame with live panels for the list, game, downloads, history, players, favorites and one chat with everyone, and it is animated; every button is covered by headless tests. Still to check on an unlocked Windows desktop: real screenshots, mouse input and click-through.
 - [x] **M0.16 Produce reviewable PR and report** changes, baseline tests, blockers, recommended M1 task. Preserve functioning upstream code.
 - [x] **M0.17 Stop self-updating from offering official builds.** Point it at this fork's releases or disable it, for both server and launcher, before giving anyone a fork build. Done: both only take this fork's releases. A Release server was watched asking only this repository; the launcher's check is covered by tests in Release, not by a running Release launcher.
 
 ## M1 — Mandatory extreme freeform Winamp/WMP XP skin engine
-- [ ] Create versioned declarative skin schema and asset packaging.
+- [x] Create versioned declarative skin schema and asset packaging. Skins are added from a .zip and chosen in Settings, which also exports a skin kit (rules, schema, starter skin, tools) for other people's AI agents. Covered by tests; `--check-skin` checks a skin folder and draws it.
 - [ ] Support asymmetric/freeform windows, nonrectangular transparency, unusual geometry, custom dragging/hit areas.
 - [ ] Support image-based interaction states, artworks, decorative zones, text regions, animation and scalability.
 - [ ] Bind actions to upstream launcher services and preserve keyboard/controller accessibility.
-- [ ] Implement reliable fallback/default skin on malformed packages.
+- [x] Implement reliable fallback/default skin on malformed packages.
 - [ ] Produce an intentionally outrageous freeform test skin driven by real game data (not a color-swapped rectangle).
 - [ ] Benchmark CPU/RAM/disk/render latency on older Windows 10/11 PCs.
 

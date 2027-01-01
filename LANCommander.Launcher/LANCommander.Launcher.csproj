@@ -89,7 +89,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <AvaloniaResource Include="Assets\**" />
+    <AvaloniaResource Include="Assets\**" Exclude="Assets\**\__pycache__\**" />
     <AvaloniaXaml Remove="Theme\ColorPalette.axaml" />
     <AvaloniaResource Include="Theme\ColorPalette.axaml" />
     <AvaloniaXaml Remove="Theme\LANCommander.axaml" />

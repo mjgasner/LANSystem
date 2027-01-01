@@ -181,6 +181,9 @@ public sealed class FixtureContext : IDisposable
         services.AddSingleton<INavigationService, NavigationService>();
         services.AddSingleton<IViewRegistry>(_ => App.CreateViewRegistry());
 
+        // No skins of the user's own
+        Skins.SkinLibrary.Folder = Path.Combine(Path.GetTempPath(), "LANCommander.Fixtures", "Skins");
+
         // Plugins install into an empty scratch folder, and none are loaded
         var pluginsPath = Path.Combine(Path.GetTempPath(), "LANCommander.Fixtures", "Plugins");
         services.AddSingleton(new PluginStaging(pluginsPath, Path.Combine(pluginsPath, PluginStaging.StagingFolderName)));

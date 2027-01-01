@@ -9,6 +9,10 @@ namespace LANCommander.Launcher.Skins;
 /// </summary>
 public sealed class SkinDefinition
 {
+    /// <summary>Where the kit's schema is, for editors that check against it. Not used.</summary>
+    [JsonPropertyName("$schema")]
+    public string? SchemaFile { get; set; }
+
     public int Schema { get; set; }
     public string Name { get; set; } = string.Empty;
     public string Author { get; set; } = string.Empty;
@@ -21,7 +25,7 @@ public sealed class SkinDefinition
 
     public string Body { get; set; } = string.Empty;
 
-    /// <summary>A font family in the skin's folder. Bundled skins only; others use the launcher's.</summary>
+    /// <summary>A font family: in the skin's folder for a bundled skin, installed on the computer for others.</summary>
     public string? Font { get; set; }
 
     /// <summary>The window's shape as SVG path data. Outside it nothing is drawn or clickable.</summary>

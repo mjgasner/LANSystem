@@ -232,9 +232,9 @@ public class SkinLibraryTests : IDisposable
         Assert.All(new[] { new Point(5, 5), new Point(1926, 5), new Point(5, 1080), new Point(1926, 1080) },
             corner => Assert.False(skin.Outline(1).FillContains(corner)));
 
-        // Between Favorites and the chat
-        Assert.False(skin.Outline(1).FillContains(new Point(1750, 384)));
-        Assert.False(skin.Outline(1, withFrame: true).FillContains(new Point(1750, 384)));
+        // In the notch at the edge between Favorites and the chat
+        Assert.False(skin.Outline(1).FillContains(new Point(1920, 360)));
+        Assert.False(skin.Outline(1, withFrame: true).FillContains(new Point(1920, 360)));
 
         foreach (var button in Buttons())
             Assert.True(skin.Outline(1).FillContains(Center(button)), $"{button.Action} is cut off");

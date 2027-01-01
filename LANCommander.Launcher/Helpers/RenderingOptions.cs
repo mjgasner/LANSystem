@@ -1,9 +1,11 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using Avalonia;
 using Avalonia.Rendering.Composition;
 using LANCommander.Launcher.Views;
+using LANCommander.SDK;
 
 namespace LANCommander.Launcher.Helpers;
 
@@ -83,12 +85,34 @@ public static class RenderingOptions
     /// </summary>
     public static AppBuilder WithSkinRendering(this AppBuilder builder)
     {
-        if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable(MainWindow.SkinVariable)))
+        if (!StartsWithSkin())
             return builder;
+
+        HasSkinRendering = true;
 
         return builder
             .With(new SkiaOptions { MaxGpuResourceSizeBytes = SkinGpuCacheBytes })
             .With(new CompositionOptions { UseRegionDirtyRectClipping = true });
+    }
+
+    /// <summary>Whether <see cref="WithSkinRendering"/> took effect. It can't be changed once the launcher runs.</summary>
+    public static bool HasSkinRendering { get; private set; }
+
+    /// <summary>Read straight from the file, because this has to be known before anything else is set up.</summary>
+    private static bool StartsWithSkin()
+    {
+        if (Environment.GetEnvironmentVariable(MainWindow.SkinVariable) is { Length: > 0 })
+            return true;
+
+        try
+        {
+            return File.ReadLines(AppPaths.GetConfigPath(Settings.Settings.SETTINGS_FILE_NAME))
+                .Any(line => line.Trim() is var text && text.StartsWith("Skin: ", StringComparison.Ordinal) && text[6..].Trim(' ', '"', '\'') is { Length: > 0 } and not ("null" or "~"));
+        }
+        catch (Exception)
+        {
+            return false;
+        }
     }
 
     /// <summary>

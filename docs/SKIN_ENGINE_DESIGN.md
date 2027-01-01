@@ -27,57 +27,11 @@ Every change is undone when the skin is removed. Maximizing or entering big scre
 
 ## Package format, version 1
 
-A folder with `skin.json` and PNG or JPEG files. `Assets/Skins/Reactor` is a frame around the standard pages; `Assets/Skins/Orbital` draws the library itself. Skins share nothing: each folder holds everything it uses.
+A folder with `skin.json` and PNG or JPEG files. The format, every action, value and panel, and the standards for a good skin are in [RULES.md](../LANCommander.Launcher/Assets/SkinKit/RULES.md) of the skin kit, the only place they're written down. A test fails when the code has something the rules don't.
 
-| Field | Meaning |
-|---|---|
-| `schema` | `1`. Anything else is refused |
-| `name`, `author` | Shown to people |
-| `size` | Window size in design units; all positions use these |
-| `imageScale` | Artwork pixels per unit. Reactor ships at 2 for high-DPI screens |
-| `body` | The main artwork |
-| `outline` | Window shape as SVG path data. Prefix `F1` and wind a contour the other way to cut a hole |
-| `font` | A font family in the folder. Bundled skins only, because fonts are parsed by native code |
-| `content` | `rect` for the pages (at least 600x400), an optional `shape`, an `inset` that keeps signed-in pages off curved edges, a `surface` color for the pages' bars and cards, and a `frame` image shown only behind a page, which can have its own window `outline` |
-| `elements` | `button`, `text`, `progress`, `image` or `panel`, each with a `rect` and an optional `when` |
+`Assets/Skins/Reactor` is a frame around the standard pages; `Assets/Skins/Orbital` draws the library itself. Skins share nothing: each folder holds everything it uses.
 
-`when` lists what must all be true: `library` (the skin's own library is on show), `page` (one of the launcher's pages is), `online`, `offline`, `downloading`, `playable` (the launch button would do something).
-
-**Images** can move. `animate` is a list of up to 4, each with a `kind`, the `seconds` a round takes (0.5 or more, so nothing flashes), a `pause` between rounds and a `delay`:
-
-- `pulse` fades the image in and out, and `path` sends it along SVG path data. Both are hidden while animations are off.
-- `float` drifts by `move` to each side, and `spin` turns. Without animations these images stay in their place.
-
-One clock at 20 frames a second moves everything. It stops while the window is minimized or hidden, while a game started from the launcher is being played, and when the user turns animations off with a `skin.animations` button. The choice is saved in the launcher's settings.
-
-**Buttons** have an `action`, a `label` for tooltips and screen readers, an optional click `shape`, and images for `normal`, `hover`, `pressed`, `disabled` and `selected`. Only `normal` is required.
-
-- Window: `window.minimize`, `window.menu`, `window.close`. All three are required, so a skin can't trap anyone. Also `window.maximize`, which shows the standard window until it is restored.
-- Launcher: `nav.library`, `nav.depot`, `nav.downloads`, `nav.settings`, `nav.back`, `chat.open` (the chat window), `chat.live` (the skin's own chat), `download.clear`, `skin.animations`.
-- Library: `library.refresh`, `library.filter`, `library.installed`, `library.favorites`, `library.previous`, `library.next`, `library.random`, `library.search`.
-- The chosen game: `game.primary` (install, launch, update or stop), `game.play`, `game.stop`, `game.menu`, `game.page`, `game.manage`, `game.verify`, `game.folder`, `game.manual`, `game.favorite`.
-
-**Text** shows one of:
-
-- `page.title`, `player.name`, `launcher.status`, `server.status`, `players.playing`, `chat.people`
-- `download.title`, `download.speed`, `download.detail`, `download.remaining`, `download.queue`
-- `library.count`, `library.installed`, `library.filter`, `library.position`, `library.playTime`
-- `game.title`, `game.primary`, `game.genres`, `game.released`, `game.players`, `game.size`, `game.lastPlayed`
-
- The status is the game downloading, or OFFLINE; after losing the server the launcher retries for about 40 seconds before it counts as offline. **Progress** shows `download.progress`.
-
-**Panels** are live views:
-
-| View | Shows |
-|---|---|
-| `library.list` | The library. `insets` let rows follow a slanted edge, and `scroll` is the track for a `thumb` image |
-| `library.search` | The search box |
-| `library.recent`, `library.mostPlayed` | This computer's play sessions |
-| `game.cover` | The chosen game's background picture, or its cover, cut to `shape` |
-| `players.playing` | Who on the server is in a game |
-| `library.favorites` | The games marked as favorites on this computer |
-| `download.ring`, `download.graph` | How far the download is, and its speed over the last moments |
-| `chat.live` | One conversation with everyone on the server |
+One clock at 20 frames a second moves animated images. It stops while the window is minimized or hidden, while a game started from the launcher is being played, and when the user turns animations off.
 
 `chat.live` is the server's ordinary thread between all its users, so it works with an unchanged server and shows up in the standard launcher too. The first message starts it. When someone new signs up, the next message starts a new thread that includes them. What was said before stays on screen until the launcher restarts, and in the old thread in the chat window.
 
@@ -85,12 +39,20 @@ A skin with a `library.list` replaces the library page and the game page's butto
 
 Any part of the body that isn't a control drags the window.
 
+## Choosing, adding and making skins
+
+Settings has a Skin section: choose one (at once, without a restart), add one from a .zip, open the folder they're in, and export the **skin kit**, which people give to their own AI agent. Added skins are in `Skins` beside the launcher's settings. `Skins/SkinLibrary.cs` does this.
+
+The kit is `Assets/SkinKit`: the rules, a JSON Schema made from the types that read `skin.json` (`SkinSchema.cs`), a starter skin drawn by a script, and Python helpers for artwork. `LANCommander.Launcher --check-skin <folder>` (`SkinCheck.cs`) says why a skin is refused or where it misses a standard, and draws it with sample data, without a window or server.
+
 ## Safety
 
 - A skin is data. It can't run code, load a web address or name a file outside its folder.
 - Unknown properties, actions and values are refused rather than ignored.
 - Files are limited to 16 MB, images to 16 megapixels, and a skin to 200 elements.
 - A skin that can't be used is logged, and the standard window is shown.
+- From a .zip only `skin.json` and artwork are unpacked, by bare file name, at most 200 MB. It is added only if it can be used, and never over a skin that is there.
+- Only the launcher's own skins bring a font file. Others name an installed font.
 
 ## Accessibility
 
@@ -105,14 +67,13 @@ Skin buttons are real buttons: Tab, Enter, gamepad navigation, screen reader nam
 
 ## Try it
 
-Set `LANCOMMANDER_SKIN` to `Orbital` or `Reactor`, or to the full path of a skin folder, before starting the launcher. In a Debug build, `LANCOMMANDER_FIXTURE=Skin.Orbital` or `Skin.Library` previews one with sample data and no server.
+Choose one in Settings. Or set `LANCOMMANDER_SKIN` to `Orbital` or `Reactor`, or to the full path of a skin folder, before starting the launcher; it goes before the one in Settings. In a Debug build, `LANCOMMANDER_FIXTURE=Skin.Orbital` or `Skin.Library` previews one with sample data and no server.
 
 `node Scripts/skins/reactor.mjs` redraws Reactor's artwork. Orbital's comes from a painted picture with its text removed.
 
 ## Left for M1
 
-- Choose a skin in Settings, save the choice, and switch without restarting.
 - Detached panels and sliders. The offline and update notices sit in the standard title bar, so a skin hides them; Orbital shows offline itself.
 - A page layout for skins: the standard rail and footer repeat the skin's own buttons, and at this width the footer's download numbers touch its progress bar.
 - Resizing by a skin's edges. Skinned windows are a fixed size.
-- Sharing skins as a single file, and a guide for making them.
+- Bring Reactor up to the kit's standards: it is 1220x760 and has two texts smaller than 12.

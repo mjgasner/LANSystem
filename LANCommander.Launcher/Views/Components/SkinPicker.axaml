@@ -1,0 +1,32 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:skins="using:LANCommander.Launcher.Skins"
+             x:Class="LANCommander.Launcher.Views.Components.SkinPicker">
+    <StackPanel Spacing="12">
+        <StackPanel Spacing="4">
+            <TextBlock Text="Changes right away." TextWrapping="Wrap" Opacity="0.7" />
+            <ComboBox x:Name="Choices" HorizontalAlignment="Stretch" MinWidth="200" SelectionChanged="OnChosen" AutomationProperties.Name="Skin">
+                <ComboBox.ItemTemplate>
+                    <DataTemplate DataType="skins:SkinChoice">
+                        <TextBlock Text="{Binding Title}" />
+                    </DataTemplate>
+                </ComboBox.ItemTemplate>
+            </ComboBox>
+        </StackPanel>
+
+        <CheckBox x:Name="Animations" Content="Animate Skins" IsCheckedChanged="OnAnimationsChanged" />
+
+        <WrapPanel>
+            <Button Content="Add a Skin..." Click="OnAdd" Padding="12,8" Margin="0,0,8,8" Classes="Primary" />
+            <Button Content="Open Skins Folder" Click="OnOpenFolder" Padding="12,8" Margin="0,0,8,8" Classes="Glass" />
+            <Button Content="Reload" Click="OnReload" Padding="12,8" Margin="0,0,8,8" Classes="Glass" />
+        </WrapPanel>
+
+        <SelectableTextBlock x:Name="Message" TextWrapping="Wrap" IsVisible="False" />
+
+        <StackPanel Spacing="8">
+            <TextBlock Text="Want your own? Export the skin kit and give it to your AI agent. It holds the rules, a starter skin and the tools to make one." TextWrapping="Wrap" Opacity="0.7" />
+            <Button Content="Export Skin Kit..." Click="OnExport" HorizontalAlignment="Left" Padding="12,8" Classes="Primary" />
+        </StackPanel>
+    </StackPanel>
+</UserControl>

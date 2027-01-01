@@ -12,6 +12,7 @@ using Avalonia.VisualTree;
 using LANCommander.Launcher.Services;
 using LANCommander.Launcher.Skins;
 using LANCommander.Launcher.ViewModels;
+using LANCommander.SDK.Providers;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
@@ -24,7 +25,7 @@ namespace LANCommander.Launcher.Views;
 /// </summary>
 public partial class MainWindow
 {
-    /// <summary>A bundled skin's name, or the full path of a folder holding one.</summary>
+    /// <summary>A bundled skin's name, or the full path of a folder holding one. Goes before the one chosen in settings.</summary>
     public const string SkinVariable = "LANCOMMANDER_SKIN";
 
     /// <summary>The launcher's pages need this width. In an opening narrower than this on screen they are drawn smaller.</summary>
@@ -50,16 +51,19 @@ public partial class MainWindow
     /// <summary>Whether a skin is on show. False while a chosen one is set aside for full screen.</summary>
     public bool IsSkinned => _undoSkin.Count > 0;
 
-    /// <summary>Uses the skin the environment asks for, if any. A skin that can't be used is logged and ignored.</summary>
+    /// <summary>Uses the skin the environment or the settings ask for, if any. One that can't be used is logged and ignored.</summary>
     public void ApplyRequestedSkin(ILogger? logger)
     {
-        if (Environment.GetEnvironmentVariable(SkinVariable) is not { Length: > 0 } requested)
+        var requested = Environment.GetEnvironmentVariable(SkinVariable) is { Length: > 0 } asked
+            ? asked
+            : App.Services?.GetService<SettingsProvider<Settings.Settings>>()?.CurrentValue.Window.Skin;
+
+        if (string.IsNullOrEmpty(requested))
             return;
 
         try
         {
-            // For the sharpest screen, because the window can be moved to it
-            ApplySkin(Skin.Load(requested.Trim(), Screens.All.Select(s => s.Scaling).Append(1).Max()));
+            ApplySkin(LoadSkin(requested.Trim()));
 
             logger?.LogInformation("Skin {Skin}: {State}", requested, IsSkinned ? "applied" : "not shown at this window size");
         }
@@ -69,6 +73,26 @@ public partial class MainWindow
 
             logger?.LogWarning(ex, "Could not use skin {Skin}, showing the standard window", requested);
         }
+    }
+
+    /// <summary>For the sharpest screen, because the window can be moved to it.</summary>
+    private Skin LoadSkin(string id) => SkinLibrary.Load(id, Screens.All.Select(s => s.Scaling).Append(1).Max());
+
+    /// <summary>
+    /// Changes to another skin, or with null to the standard window, and remembers it. If the skin can't be used the
+    /// window stays as it was.
+    /// </summary>
+    /// <exception cref="SkinException">What is wrong with the skin.</exception>
+    public void ChooseSkin(string? id)
+    {
+        if (id == null)
+            RemoveSkin();
+        else
+            ApplySkin(LoadSkin(id));
+
+        // From now on the choice counts, not how the launcher was started
+        Environment.SetEnvironmentVariable(SkinVariable, null);
+        App.Services?.GetService<SettingsProvider<Settings.Settings>>()?.Update(s => s.Window.Skin = id);
     }
 
     /// <summary>Shows the window in <paramref name="skin"/>, which the window then owns. Needs the view model set.</summary>

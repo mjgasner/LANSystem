@@ -6,6 +6,7 @@ using Avalonia.Controls;
 using Avalonia.VisualTree;
 using LANCommander.Launcher.ViewModels;
 using LANCommander.Launcher.Views;
+using LANCommander.Launcher.Views.Components;
 
 namespace LANCommander.Launcher.Fixtures.Sets;
 
@@ -25,6 +26,9 @@ public static class SettingsFixtures
             prepare: window => window.GetVisualDescendants().OfType<SettingsView>().Single()
                 .GetVisualDescendants().OfType<ScrollViewer>().First()
                 .ScrollToEnd()),
+
+        Settings("Settings.Skin", "Settings scrolled to choosing, adding and making skins", _ => { },
+            prepare: window => window.GetVisualDescendants().OfType<SkinPicker>().Single().FindAncestorOfType<Border>()!.BringIntoView()),
 
         Settings("Settings.Saved", "Settings just after saving", settings =>
             settings.StatusMessage = "Settings saved!"),

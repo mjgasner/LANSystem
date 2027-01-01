@@ -4,6 +4,9 @@ public class WindowSettings
 {
     public bool Maximized { get; set; } = false;
     public bool BigScreenMode { get; set; } = false;
+    /// <summary>The chosen skin. None for the standard window.</summary>
+    public string? Skin { get; set; }
+
     /// <summary>Whether a skin may move. Off for older computers.</summary>
     public bool SkinAnimations { get; set; } = true;
 

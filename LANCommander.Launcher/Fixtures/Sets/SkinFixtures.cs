@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Avalonia;
+using Avalonia.Platform;
 using Avalonia.VisualTree;
 using LANCommander.Launcher.Settings.Enums;
 using LANCommander.Launcher.Skins;
@@ -74,6 +75,20 @@ public static class SkinFixtures
             return context.MainWindow(context.Main.LoginViewModel);
         }),
 
+        Orbital("Skin.Starter", "The starter skin from the skin kit", context =>
+        {
+            Seed(context);
+
+            return context.ShellWindow(GameDetailFixtures.Fill(context.Shell.GameDetailViewModel, FixtureGames.Quake3));
+        }, load: LoadStarter) with { Width = 1600, Height = 900 },
+
+        Orbital("Skin.Starter.Settings", "Settings in the starter skin's page frame", context =>
+        {
+            Seed(context);
+
+            return context.ShellWindow(context.Shell.SettingsViewModel);
+        }, load: LoadStarter) with { Width = 1600, Height = 900 },
+
         // As over Remote Desktop on a small, sharp screen: everything shrinks, the pages too
         Orbital("Skin.Orbital.SmallScreen", "The Orbital library on a screen too small for it", context =>
         {
@@ -106,6 +121,8 @@ public static class SkinFixtures
         context.Shell.Chat.SeedRoomFixture(Conversation, people: 12);
     }
 
+    private static Skin LoadStarter() => Skin.Load(file => AssetLoader.Open(new Uri($"avares://LANCommander.Launcher/Assets/SkinKit/starter/{file}")), pixelsPerUnit: 1);
+
     private static ChatThread Conversation => new()
     {
         Id = FixtureGames.IdFor("chat room"),
@@ -127,13 +144,13 @@ public static class SkinFixtures
         })),
     };
 
-    private static ViewFixture Orbital(string name, string description, Func<FixtureContext, MainWindow> create, Size? screen = null) =>
+    private static ViewFixture Orbital(string name, string description, Func<FixtureContext, MainWindow> create, Size? screen = null, Func<Skin>? load = null) =>
         new(name, description, context =>
         {
             var window = create(context);
 
             window.SkinSpace = screen;
-            window.ApplySkin(Skin.Load("Orbital", pixelsPerUnit: 1));
+            window.ApplySkin(load?.Invoke() ?? Skin.Load("Orbital", pixelsPerUnit: 1));
 
             return window;
         })

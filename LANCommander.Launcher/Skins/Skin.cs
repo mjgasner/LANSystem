@@ -90,9 +90,9 @@ public sealed partial class Skin : IDisposable
         {
             Require(FontName().IsMatch(font), $"'{font}' is not a font family name");
 
-            // Font files are parsed by native code, so only the launcher's own are loaded
-            if (fontFolder != null)
-                Font = new FontFamily($"{fontFolder}#{font}");
+            // Font files are parsed by native code, so only the launcher's own are loaded. Other skins name a font
+            // that is installed, with the launcher's for computers without it.
+            Font = new FontFamily(fontFolder != null ? $"{fontFolder}#{font}" : $"{font}, {FontFamily.DefaultFontFamilyName}");
         }
 
         ShowsLibrary = definition.Elements.Any(e => e is { Type: SkinElementType.Panel, View: SkinViews.LibraryList });
@@ -104,8 +104,17 @@ public sealed partial class Skin : IDisposable
             if (definition.Content.Frame != null)
                 LoadImage(definition.Content.Frame.Image, open);
 
-            foreach (var element in definition.Elements)
-                ReadElement(element, open);
+            for (var i = 0; i < definition.Elements.Count; i++)
+            {
+                try
+                {
+                    ReadElement(definition.Elements[i], open);
+                }
+                catch (Exception ex)
+                {
+                    throw new SkinException($"{Describe(definition.Elements[i], i)}: {ex.Message}", ex);
+                }
+            }
 
             foreach (var action in RequiredActions)
                 Require(definition.Elements.Any(e => e.Type == SkinElementType.Button && e.Action == action), $"no button for {action}");
@@ -156,6 +165,12 @@ public sealed partial class Skin : IDisposable
             throw new SkinException($"The skin could not be read: {ex.Message}", ex);
         }
     }
+
+    /// <summary>Which element a message is about: its place in the file, and what it is for.</summary>
+    internal static string Describe(SkinElement? element, int index) =>
+        $"elements[{index}]" + (element == null ? string.Empty : $" ({element.Type.ToString().ToLowerInvariant()} {element.Action ?? element.Bind ?? element.View ?? element.Image})");
+
+    internal static bool IsImageName(string file) => ImageName().IsMatch(file);
 
     public Bitmap Image(string file) => _images[file];
 
