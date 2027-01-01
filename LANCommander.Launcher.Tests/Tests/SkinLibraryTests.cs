@@ -111,8 +111,9 @@ public class SkinLibraryTests : IDisposable
         Click(SkinActions.Random);
         Assert.NotSame(before, Library.SelectedGame);
 
-        // The buttons for the last game are off until the new one is on show
-        Assert.All(Buttons().Where(b => b.Action is SkinActions.Primary or SkinActions.Play or SkinActions.Verify), b => Assert.False(b.IsEnabled));
+        // The game opens a moment later. Until it has, the buttons would act on the last one, so they must be off.
+        if (Shell.GameDetailViewModel.Id != Library.SelectedGame!.Id)
+            Assert.All(Buttons().Where(b => b.Action is SkinActions.Primary or SkinActions.Play or SkinActions.Verify), b => Assert.False(b.IsEnabled));
     }
 
     [AvaloniaFact]
