@@ -1,0 +1,1286 @@
+{
+ "schema": 1,
+ "name": "Orbital",
+ "author": "LAN System",
+ "size": [
+  1448,
+  1086
+ ],
+ "imageScale": 2,
+ "font": "Orbital Sans",
+ "body": "body.jpg",
+ "outline": "M 30 0 L 1418 0 A 30 30 0 0 1 1448 30 L 1448 1056 A 30 30 0 0 1 1418 1086 L 30 1086 A 30 30 0 0 1 0 1056 L 0 30 A 30 30 0 0 1 30 0 Z",
+ "content": {
+  "rect": [
+   250,
+   136,
+   1170,
+   784
+  ],
+  "inset": [
+   64,
+   0,
+   0,
+   0
+  ],
+  "shape": "M 237.1 600.5 L 237.5 570.9 L 237.5 539.1 L 237.6 506.8 L 238 476.1 L 239.2 449.3 L 241.4 428.8 L 244.4 413.9 L 248.1 402.7 L 252.5 393 L 257.8 382.9 L 264 370.6 L 269.5 358.8 L 274.8 348.8 L 280.8 338.3 L 287.4 326.6 L 294.1 313.5 L 300.3 298.6 L 305.3 281.9 L 308.6 265.6 L 311.2 250.2 L 313.7 236.2 L 316.6 224.1 L 320.2 214.1 L 325.3 201.3 L 329.9 190.6 L 334.5 182.3 L 339.1 176.7 L 343.7 173 L 350.2 169.7 L 359.2 166.2 L 369.7 163.2 L 382.8 160.7 L 399 158.5 L 418.8 156.6 L 441.8 155.2 L 469.1 154.4 L 499.8 154.2 L 532.7 154.3 L 566.6 154.5 L 600.5 154.6 L 633.6 154.7 L 667.9 155.2 L 703 155.7 L 738.6 156.1 L 774.5 156.3 L 810.2 156 L 845.5 155.3 L 880.7 154.2 L 915.7 152.7 L 950.4 151.2 L 985 149.6 L 1019.9 148.2 L 1056.3 147.1 L 1093.1 146 L 1129.3 145.1 L 1163.6 144.3 L 1195.1 143.6 L 1223.5 142.8 L 1249.3 142 L 1272.5 141.3 L 1293.3 141.1 L 1312 141.6 L 1328.8 143 L 1344.7 145 L 1358.3 147.1 L 1369.6 149.6 L 1378.8 152.4 L 1386.5 155.8 L 1394.8 160.9 L 1401.9 165.1 L 1405.4 167 L 1408.4 170.1 L 1412.3 179 L 1416.4 195.7 L 1420 220.7 L 1421.8 253 L 1422.8 290.8 L 1423.4 332.3 L 1423.7 376 L 1424 420.1 L 1424.2 467 L 1424.1 518.3 L 1423.8 571.2 L 1423.3 622.7 L 1422.6 670.1 L 1421.8 710.5 L 1421.3 745.8 L 1421 777 L 1420.3 804.3 L 1418.8 828 L 1416.1 848.5 L 1412 867.2 L 1408.6 882.3 L 1405.4 892.1 L 1401.8 898 L 1395.3 903.1 L 1382.4 909 L 1362.1 913.9 L 1334.3 917.1 L 1301.5 919 L 1265.9 919.9 L 1229.7 920.5 L 1194.9 921.1 L 1161.1 921.3 L 1126.6 920.6 L 1091.4 919.3 L 1056 917.6 L 1020.4 915.7 L 984.9 914 L 948.8 912.1 L 912.2 910.3 L 876.1 908.6 L 841.1 907.2 L 808.1 906 L 777.5 905.4 L 749.4 905.5 L 723.3 906.4 L 698.3 907.6 L 673.8 909.1 L 648.9 910.2 L 622.4 910.9 L 595 911.3 L 567.7 911.4 L 541.1 911.2 L 516.1 911 L 493.6 910.8 L 473.7 910.7 L 456.1 910.6 L 439.8 910.5 L 424.2 910.4 L 408.2 910.3 L 390.5 910.1 L 372 910.2 L 353.8 910.3 L 336.6 910.1 L 321.2 909.4 L 308.7 908.1 L 297.4 905.9 L 287.6 903.3 L 279.3 900.5 L 272.2 897.2 L 265.9 893.5 L 259.9 889 L 254.5 883.9 L 249.9 878.4 L 245.8 871.7 L 241.9 863.2 L 238.4 852.3 L 235.5 839.3 L 233.4 824.2 L 232.3 806.8 L 231.8 787.7 L 231.8 767.1 L 232.1 745.6 L 232.6 723.8 L 233.4 701.2 L 234.4 677.6 L 235.4 652.9 L 236.3 627.2 Z",
+  "frame": {
+   "rect": [
+    196,
+    98,
+    1252,
+    858
+   ],
+   "image": "page.png"
+  }
+ },
+ "elements": [
+  {
+   "type": "button",
+   "action": "window.menu",
+   "label": "Profile menu",
+   "rect": [
+    49,
+    135,
+    195,
+    195
+   ],
+   "shape": "M 145.9 137.0 L 146.1 137.0 A 94.9 94.9 0 0 1 241.0 231.9 L 241.0 232.1 A 94.9 94.9 0 0 1 146.1 327.0 L 145.9 327.0 A 94.9 94.9 0 0 1 51.0 232.1 L 51.0 231.9 A 94.9 94.9 0 0 1 145.9 137.0 Z",
+   "images": {
+    "normal": "portrait-normal.png",
+    "hover": "portrait-hover.png",
+    "pressed": "portrait-pressed.png"
+   }
+  },
+  {
+   "type": "button",
+   "action": "nav.library",
+   "label": "Games",
+   "rect": [
+    48,
+    364,
+    149,
+    62
+   ],
+   "shape": "M 77.6 373.0 L 167.79999999999998 373.0 A 21.9 21.9 0 0 1 189.7 394.9 L 189.7 395.1 A 21.9 21.9 0 0 1 167.79999999999998 417.0 L 77.6 417.0 A 21.9 21.9 0 0 1 55.7 395.1 L 55.7 394.9 A 21.9 21.9 0 0 1 77.6 373.0 Z",
+   "images": {
+    "normal": "games-normal.png",
+    "hover": "games-hover.png",
+    "pressed": "games-pressed.png",
+    "disabled": "games-disabled.png",
+    "selected": "games-selected.png"
+   }
+  },
+  {
+   "type": "button",
+   "action": "nav.depot",
+   "label": "Depot",
+   "rect": [
+    23,
+    423,
+    146,
+    58
+   ],
+   "shape": "M 50.7 432.8 L 141.9 432.8 A 19.9 19.9 0 0 1 161.8 452.7 L 161.8 452.90000000000003 A 19.9 19.9 0 0 1 141.9 472.8 L 50.7 472.8 A 19.9 19.9 0 0 1 30.8 452.90000000000003 L 30.8 452.7 A 19.9 19.9 0 0 1 50.7 432.8 Z",
+   "images": {
+    "normal": "depot-normal.png",
+    "hover": "depot-hover.png",
+    "pressed": "depot-pressed.png",
+    "disabled": "depot-disabled.png",
+    "selected": "depot-selected.png"
+   }
+  },
+  {
+   "type": "button",
+   "action": "library.random",
+   "label": "Pick a random game",
+   "rect": [
+    10,
+    472,
+    141,
+    57
+   ],
+   "shape": "M 36.7 481.5 L 123.9 481.5 A 19.4 19.4 0 0 1 143.3 500.9 L 143.3 501.1 A 19.4 19.4 0 0 1 123.9 520.5 L 36.7 520.5 A 19.4 19.4 0 0 1 17.3 501.1 L 17.3 500.9 A 19.4 19.4 0 0 1 36.7 481.5 Z",
+   "images": {
+    "normal": "random-normal.png",
+    "hover": "random-hover.png",
+    "pressed": "random-pressed.png",
+    "disabled": "random-disabled.png"
+   }
+  },
+  {
+   "type": "button",
+   "action": "chat.open",
+   "label": "Chat",
+   "rect": [
+    7,
+    520,
+    139,
+    56
+   ],
+   "shape": "M 33.2 529.9 L 118.8 529.9 A 19.2 19.2 0 0 1 138.0 549.1 L 138.0 549.4 A 19.2 19.2 0 0 1 118.8 568.6 L 33.2 568.6 A 19.2 19.2 0 0 1 14.0 549.4 L 14.0 549.1 A 19.2 19.2 0 0 1 33.2 529.9 Z",
+   "images": {
+    "normal": "chat-normal.png",
+    "hover": "chat-hover.png",
+    "pressed": "chat-pressed.png",
+    "disabled": "chat-disabled.png"
+   }
+  },
+  {
+   "type": "button",
+   "action": "library.installed",
+   "label": "Installed games only",
+   "rect": [
+    10,
+    569,
+    139,
+    56
+   ],
+   "shape": "M 36.4 578.5 L 122.6 578.5 A 18.9 18.9 0 0 1 141.5 597.4 L 141.5 597.6 A 18.9 18.9 0 0 1 122.6 616.5 L 36.4 616.5 A 18.9 18.9 0 0 1 17.5 597.6 L 17.5 597.4 A 18.9 18.9 0 0 1 36.4 578.5 Z",
+   "images": {
+    "normal": "ready-normal.png",
+    "hover": "ready-hover.png",
+    "pressed": "ready-pressed.png",
+    "disabled": "ready-disabled.png",
+    "selected": "ready-selected.png"
+   }
+  },
+  {
+   "type": "button",
+   "action": "nav.downloads",
+   "label": "Downloads",
+   "rect": [
+    21,
+    617,
+    142,
+    56
+   ],
+   "shape": "M 47.099999999999994 626.0 L 136.29999999999998 626.0 A 18.9 18.9 0 0 1 155.2 644.9 L 155.2 645.1 A 18.9 18.9 0 0 1 136.29999999999998 664.0 L 47.099999999999994 664.0 A 18.9 18.9 0 0 1 28.2 645.1 L 28.2 644.9 A 18.9 18.9 0 0 1 47.099999999999994 626.0 Z",
+   "images": {
+    "normal": "installs-normal.png",
+    "hover": "installs-hover.png",
+    "pressed": "installs-pressed.png",
+    "disabled": "installs-disabled.png",
+    "selected": "installs-selected.png"
+   }
+  },
+  {
+   "type": "button",
+   "action": "library.filter",
+   "label": "Filter the library",
+   "rect": [
+    39,
+    663,
+    148,
+    55
+   ],
+   "shape": "M 64.6 672.8 L 160.79999999999998 672.8 A 18.4 18.4 0 0 1 179.2 691.1999999999999 L 179.2 691.4 A 18.4 18.4 0 0 1 160.79999999999998 709.8 L 64.6 709.8 A 18.4 18.4 0 0 1 46.2 691.4 L 46.2 691.1999999999999 A 18.4 18.4 0 0 1 64.6 672.8 Z",
+   "images": {
+    "normal": "genres-normal.png",
+    "hover": "genres-hover.png",
+    "pressed": "genres-pressed.png",
+    "disabled": "genres-disabled.png"
+   }
+  },
+  {
+   "type": "button",
+   "action": "nav.settings",
+   "label": "Settings",
+   "rect": [
+    67,
+    710,
+    139,
+    54
+   ],
+   "shape": "M 91.9 719.0 L 180.1 719.0 A 17.9 17.9 0 0 1 198.0 736.9 L 198.0 737.1 A 17.9 17.9 0 0 1 180.1 755.0 L 91.9 755.0 A 17.9 17.9 0 0 1 74.0 737.1 L 74.0 736.9 A 17.9 17.9 0 0 1 91.9 719.0 Z",
+   "images": {
+    "normal": "settings-normal.png",
+    "hover": "settings-hover.png",
+    "pressed": "settings-pressed.png",
+    "disabled": "settings-disabled.png",
+    "selected": "settings-selected.png"
+   }
+  },
+  {
+   "type": "button",
+   "action": "nav.library",
+   "label": "Games",
+   "rect": [
+    559,
+    36,
+    128,
+    62
+   ],
+   "shape": "M 587.9 45.0 L 657.1 45.0 A 21.9 21.9 0 0 1 679.0 66.9 L 679.0 67.1 A 21.9 21.9 0 0 1 657.1 89.0 L 587.9 89.0 A 21.9 21.9 0 0 1 566.0 67.1 L 566.0 66.9 A 21.9 21.9 0 0 1 587.9 45.0 Z",
+   "images": {
+    "normal": "t-games-normal.png",
+    "hover": "t-games-hover.png",
+    "pressed": "t-games-pressed.png",
+    "disabled": "t-games-disabled.png",
+    "selected": "t-games-selected.png"
+   }
+  },
+  {
+   "type": "button",
+   "action": "nav.depot",
+   "label": "Depot",
+   "rect": [
+    684,
+    39,
+    127,
+    60
+   ],
+   "shape": "M 711.9 48.0 L 782.1 48.0 A 20.9 20.9 0 0 1 803.0 68.9 L 803.0 69.1 A 20.9 20.9 0 0 1 782.1 90.0 L 711.9 90.0 A 20.9 20.9 0 0 1 691.0 69.1 L 691.0 68.9 A 20.9 20.9 0 0 1 711.9 48.0 Z",
+   "images": {
+    "normal": "t-depot-normal.png",
+    "hover": "t-depot-hover.png",
+    "pressed": "t-depot-pressed.png",
+    "disabled": "t-depot-disabled.png",
+    "selected": "t-depot-selected.png"
+   }
+  },
+  {
+   "type": "button",
+   "action": "nav.back",
+   "label": "Back",
+   "rect": [
+    805,
+    42,
+    103,
+    58
+   ],
+   "shape": "M 832.6 51.0 L 880.8000000000001 51.0 A 19.9 19.9 0 0 1 900.7 70.9 L 900.7 71.1 A 19.9 19.9 0 0 1 880.8000000000001 91.0 L 832.6 91.0 A 19.9 19.9 0 0 1 812.7 71.1 L 812.7 70.9 A 19.9 19.9 0 0 1 832.6 51.0 Z",
+   "images": {
+    "normal": "t-back-normal.png",
+    "hover": "t-back-hover.png",
+    "pressed": "t-back-pressed.png",
+    "disabled": "t-back-disabled.png"
+   }
+  },
+  {
+   "type": "button",
+   "action": "chat.open",
+   "label": "Chat",
+   "rect": [
+    904,
+    44,
+    101,
+    56
+   ],
+   "shape": "M 929.9 53.0 L 978.1 53.0 A 18.9 18.9 0 0 1 997.0 71.9 L 997.0 72.1 A 18.9 18.9 0 0 1 978.1 91.0 L 929.9 91.0 A 18.9 18.9 0 0 1 911.0 72.1 L 911.0 71.9 A 18.9 18.9 0 0 1 929.9 53.0 Z",
+   "images": {
+    "normal": "t-chat-normal.png",
+    "hover": "t-chat-hover.png",
+    "pressed": "t-chat-pressed.png",
+    "disabled": "t-chat-disabled.png"
+   }
+  },
+  {
+   "type": "button",
+   "action": "library.installed",
+   "label": "Installed games only",
+   "rect": [
+    999,
+    47,
+    118,
+    55
+   ],
+   "shape": "M 1024.4 56.0 L 1090.6 56.0 A 18.4 18.4 0 0 1 1109.0 74.4 L 1109.0 74.6 A 18.4 18.4 0 0 1 1090.6 93.0 L 1024.4 93.0 A 18.4 18.4 0 0 1 1006.0 74.6 L 1006.0 74.4 A 18.4 18.4 0 0 1 1024.4 56.0 Z",
+   "images": {
+    "normal": "t-ready-normal.png",
+    "hover": "t-ready-hover.png",
+    "pressed": "t-ready-pressed.png",
+    "disabled": "t-ready-disabled.png",
+    "selected": "t-ready-selected.png"
+   }
+  },
+  {
+   "type": "button",
+   "action": "nav.settings",
+   "label": "Settings",
+   "rect": [
+    1112,
+    49,
+    125,
+    55
+   ],
+   "shape": "M 1137.4 58.0 L 1210.6 58.0 A 18.4 18.4 0 0 1 1229.0 76.4 L 1229.0 76.6 A 18.4 18.4 0 0 1 1210.6 95.0 L 1137.4 95.0 A 18.4 18.4 0 0 1 1119.0 76.6 L 1119.0 76.4 A 18.4 18.4 0 0 1 1137.4 58.0 Z",
+   "images": {
+    "normal": "t-settings-normal.png",
+    "hover": "t-settings-hover.png",
+    "pressed": "t-settings-pressed.png",
+    "disabled": "t-settings-disabled.png",
+    "selected": "t-settings-selected.png"
+   }
+  },
+  {
+   "type": "button",
+   "action": "window.minimize",
+   "label": "Minimize",
+   "rect": [
+    1324,
+    32,
+    31,
+    27
+   ],
+   "shape": "M 1336.9 34.0 L 1341.1 34.0 A 10.9 10.9 0 0 1 1352.0 44.9 L 1352.0 45.1 A 10.9 10.9 0 0 1 1341.1 56.0 L 1336.9 56.0 A 10.9 10.9 0 0 1 1326.0 45.1 L 1326.0 44.9 A 10.9 10.9 0 0 1 1336.9 34.0 Z",
+   "images": {
+    "normal": "min-normal.png",
+    "hover": "min-hover.png",
+    "pressed": "min-pressed.png",
+    "disabled": "min-disabled.png"
+   }
+  },
+  {
+   "type": "button",
+   "action": "window.maximize",
+   "label": "Maximize (standard look)",
+   "rect": [
+    1356,
+    30,
+    29,
+    29
+   ],
+   "shape": "M 1369.9 32.0 L 1370.1 32.0 A 11.9 11.9 0 0 1 1382.0 43.9 L 1382.0 44.1 A 11.9 11.9 0 0 1 1370.1 56.0 L 1369.9 56.0 A 11.9 11.9 0 0 1 1358.0 44.1 L 1358.0 43.9 A 11.9 11.9 0 0 1 1369.9 32.0 Z",
+   "images": {
+    "normal": "max-normal.png",
+    "hover": "max-hover.png",
+    "pressed": "max-pressed.png",
+    "disabled": "max-disabled.png"
+   }
+  },
+  {
+   "type": "button",
+   "action": "window.close",
+   "label": "Close",
+   "rect": [
+    1384,
+    28,
+    31,
+    29
+   ],
+   "shape": "M 1397.9 30.0 L 1400.1 30.0 A 11.9 11.9 0 0 1 1412.0 41.9 L 1412.0 42.1 A 11.9 11.9 0 0 1 1400.1 54.0 L 1397.9 54.0 A 11.9 11.9 0 0 1 1386.0 42.1 L 1386.0 41.9 A 11.9 11.9 0 0 1 1397.9 30.0 Z",
+   "images": {
+    "normal": "close-normal.png",
+    "hover": "close-hover.png",
+    "pressed": "close-pressed.png",
+    "disabled": "close-disabled.png"
+   }
+  },
+  {
+   "type": "button",
+   "action": "library.previous",
+   "label": "Previous game",
+   "rect": [
+    181,
+    950,
+    46,
+    46
+   ],
+   "shape": "M 203.9 952.5 L 204.1 952.5 A 20.4 20.4 0 0 1 224.5 972.9 L 224.5 973.1 A 20.4 20.4 0 0 1 204.1 993.5 L 203.9 993.5 A 20.4 20.4 0 0 1 183.5 973.1 L 183.5 972.9 A 20.4 20.4 0 0 1 203.9 952.5 Z",
+   "images": {
+    "normal": "prev-normal.png",
+    "hover": "prev-hover.png",
+    "pressed": "prev-pressed.png",
+    "disabled": "prev-disabled.png"
+   }
+  },
+  {
+   "type": "button",
+   "action": "game.play",
+   "label": "Play",
+   "rect": [
+    234,
+    949,
+    65,
+    65
+   ],
+   "shape": "M 265.9 951.0 L 266.1 951.0 A 29.9 29.9 0 0 1 296.0 980.9 L 296.0 981.1 A 29.9 29.9 0 0 1 266.1 1011.0 L 265.9 1011.0 A 29.9 29.9 0 0 1 236.0 981.1 L 236.0 980.9 A 29.9 29.9 0 0 1 265.9 951.0 Z",
+   "images": {
+    "normal": "play-normal.png",
+    "hover": "play-hover.png",
+    "pressed": "play-pressed.png",
+    "disabled": "play-disabled.png"
+   }
+  },
+  {
+   "type": "button",
+   "action": "library.next",
+   "label": "Next game",
+   "rect": [
+    302,
+    965,
+    46,
+    46
+   ],
+   "shape": "M 324.9 967.5 L 325.1 967.5 A 20.4 20.4 0 0 1 345.5 987.9 L 345.5 988.1 A 20.4 20.4 0 0 1 325.1 1008.5 L 324.9 1008.5 A 20.4 20.4 0 0 1 304.5 988.1 L 304.5 987.9 A 20.4 20.4 0 0 1 324.9 967.5 Z",
+   "images": {
+    "normal": "next-normal.png",
+    "hover": "next-hover.png",
+    "pressed": "next-pressed.png",
+    "disabled": "next-disabled.png"
+   }
+  },
+  {
+   "type": "button",
+   "action": "game.stop",
+   "label": "Stop the game",
+   "rect": [
+    353,
+    973,
+    38,
+    38
+   ],
+   "shape": "M 371.9 975.5 L 372.1 975.5 A 16.4 16.4 0 0 1 388.5 991.9 L 388.5 992.1 A 16.4 16.4 0 0 1 372.1 1008.5 L 371.9 1008.5 A 16.4 16.4 0 0 1 355.5 992.1 L 355.5 991.9 A 16.4 16.4 0 0 1 371.9 975.5 Z",
+   "images": {
+    "normal": "stop-normal.png",
+    "hover": "stop-hover.png",
+    "pressed": "stop-pressed.png",
+    "disabled": "stop-disabled.png"
+   }
+  },
+  {
+   "type": "button",
+   "action": "library.random",
+   "label": "Pick a random game",
+   "rect": [
+    1021,
+    1008,
+    29,
+    25
+   ],
+   "shape": "M 1032.9 1010.0 L 1037.1 1010.0 A 9.9 9.9 0 0 1 1047.0 1019.9 L 1047.0 1020.1 A 9.9 9.9 0 0 1 1037.1 1030.0 L 1032.9 1030.0 A 9.9 9.9 0 0 1 1023.0 1020.1 L 1023.0 1019.9 A 9.9 9.9 0 0 1 1032.9 1010.0 Z",
+   "images": {
+    "normal": "shuffle-normal.png",
+    "hover": "shuffle-hover.png",
+    "pressed": "shuffle-pressed.png",
+    "disabled": "shuffle-disabled.png"
+   }
+  },
+  {
+   "type": "button",
+   "action": "library.refresh",
+   "label": "Refresh the library",
+   "rect": [
+    1052,
+    1008,
+    29,
+    25
+   ],
+   "shape": "M 1063.9 1010.0 L 1068.1 1010.0 A 9.9 9.9 0 0 1 1078.0 1019.9 L 1078.0 1020.1 A 9.9 9.9 0 0 1 1068.1 1030.0 L 1063.9 1030.0 A 9.9 9.9 0 0 1 1054.0 1020.1 L 1054.0 1019.9 A 9.9 9.9 0 0 1 1063.9 1010.0 Z",
+   "images": {
+    "normal": "loop-normal.png",
+    "hover": "loop-hover.png",
+    "pressed": "loop-pressed.png",
+    "disabled": "loop-disabled.png"
+   }
+  },
+  {
+   "type": "button",
+   "action": "game.primary",
+   "label": "Launch or install",
+   "rect": [
+    751,
+    374,
+    192,
+    54
+   ],
+   "shape": "M 778.1999999999999 376.0 L 916.4 376.0 A 24.4 24.4 0 0 1 940.8 400.4 L 940.8 400.6 A 24.4 24.4 0 0 1 916.4 425.0 L 778.1999999999999 425.0 A 24.4 24.4 0 0 1 753.8 400.6 L 753.8 400.4 A 24.4 24.4 0 0 1 778.1999999999999 376.0 Z",
+   "images": {
+    "normal": "launch-normal.png",
+    "hover": "launch-hover.png",
+    "pressed": "launch-pressed.png",
+    "disabled": "launch-disabled.png"
+   },
+   "when": [
+    "library"
+   ]
+  },
+  {
+   "type": "button",
+   "action": "game.menu",
+   "label": "Game options",
+   "rect": [
+    953,
+    317,
+    139,
+    45
+   ],
+   "shape": "M 974.1999999999999 326.8 L 1071.3999999999999 326.8 A 13.4 13.4 0 0 1 1084.8 340.2 L 1084.8 340.40000000000003 A 13.4 13.4 0 0 1 1071.3999999999999 353.8 L 974.1999999999999 353.8 A 13.4 13.4 0 0 1 960.8 340.40000000000003 L 960.8 340.2 A 13.4 13.4 0 0 1 974.1999999999999 326.8 Z",
+   "images": {
+    "normal": "options-normal.png",
+    "hover": "options-hover.png",
+    "pressed": "options-pressed.png",
+    "disabled": "options-disabled.png"
+   },
+   "when": [
+    "library"
+   ]
+  },
+  {
+   "type": "button",
+   "action": "game.manage",
+   "label": "Configure the game",
+   "rect": [
+    954,
+    357,
+    141,
+    45
+   ],
+   "shape": "M 974.4 366.2 L 1073.6 366.2 A 13.4 13.4 0 0 1 1087.0 379.59999999999997 L 1087.0 379.8 A 13.4 13.4 0 0 1 1073.6 393.2 L 974.4 393.2 A 13.4 13.4 0 0 1 961.0 379.8 L 961.0 379.59999999999997 A 13.4 13.4 0 0 1 974.4 366.2 Z",
+   "images": {
+    "normal": "configure-normal.png",
+    "hover": "configure-hover.png",
+    "pressed": "configure-pressed.png",
+    "disabled": "configure-disabled.png"
+   },
+   "when": [
+    "library"
+   ]
+  },
+  {
+   "type": "button",
+   "action": "game.verify",
+   "label": "Verify files",
+   "rect": [
+    954,
+    395,
+    122,
+    44
+   ],
+   "shape": "M 974.6 404.8 L 1055.8 404.8 A 12.9 12.9 0 0 1 1068.7 417.7 L 1068.7 417.90000000000003 A 12.9 12.9 0 0 1 1055.8 430.8 L 974.6 430.8 A 12.9 12.9 0 0 1 961.7 417.90000000000003 L 961.7 417.7 A 12.9 12.9 0 0 1 974.6 404.8 Z",
+   "images": {
+    "normal": "verify-normal.png",
+    "hover": "verify-hover.png",
+    "pressed": "verify-pressed.png",
+    "disabled": "verify-disabled.png"
+   },
+   "when": [
+    "library"
+   ]
+  },
+  {
+   "type": "button",
+   "action": "game.page",
+   "label": "Game page",
+   "rect": [
+    507,
+    751,
+    171,
+    46
+   ],
+   "shape": "M 527.9 760.5 L 656.1 760.5 A 13.9 13.9 0 0 1 670.0 774.4 L 670.0 774.6 A 13.9 13.9 0 0 1 656.1 788.5 L 527.9 788.5 A 13.9 13.9 0 0 1 514.0 774.6 L 514.0 774.4 A 13.9 13.9 0 0 1 527.9 760.5 Z",
+   "images": {
+    "normal": "page-normal.png",
+    "hover": "page-hover.png",
+    "pressed": "page-pressed.png",
+    "disabled": "page-disabled.png"
+   },
+   "when": [
+    "library"
+   ]
+  },
+  {
+   "type": "button",
+   "action": "game.manual",
+   "label": "Read the manual",
+   "rect": [
+    683,
+    751,
+    127,
+    46
+   ],
+   "shape": "M 703.9 760.5 L 788.1 760.5 A 13.9 13.9 0 0 1 802.0 774.4 L 802.0 774.6 A 13.9 13.9 0 0 1 788.1 788.5 L 703.9 788.5 A 13.9 13.9 0 0 1 690.0 774.6 L 690.0 774.4 A 13.9 13.9 0 0 1 703.9 760.5 Z",
+   "images": {
+    "normal": "manual-normal.png",
+    "hover": "manual-hover.png",
+    "pressed": "manual-pressed.png",
+    "disabled": "manual-disabled.png"
+   },
+   "when": [
+    "library"
+   ]
+  },
+  {
+   "type": "button",
+   "action": "game.folder",
+   "label": "Open the game folder",
+   "rect": [
+    813,
+    753,
+    151,
+    46
+   ],
+   "shape": "M 833.9 762.0 L 942.1 762.0 A 13.9 13.9 0 0 1 956.0 775.9 L 956.0 776.1 A 13.9 13.9 0 0 1 942.1 790.0 L 833.9 790.0 A 13.9 13.9 0 0 1 820.0 776.1 L 820.0 775.9 A 13.9 13.9 0 0 1 833.9 762.0 Z",
+   "images": {
+    "normal": "folder-normal.png",
+    "hover": "folder-hover.png",
+    "pressed": "folder-pressed.png",
+    "disabled": "folder-disabled.png"
+   },
+   "when": [
+    "library"
+   ]
+  },
+  {
+   "type": "button",
+   "action": "chat.open",
+   "label": "Chat",
+   "rect": [
+    1328,
+    192,
+    89,
+    45
+   ],
+   "shape": "M 1348.9 201.0 L 1396.1 201.0 A 13.4 13.4 0 0 1 1409.5 214.4 L 1409.5 214.6 A 13.4 13.4 0 0 1 1396.1 228.0 L 1348.9 228.0 A 13.4 13.4 0 0 1 1335.5 214.6 L 1335.5 214.4 A 13.4 13.4 0 0 1 1348.9 201.0 Z",
+   "images": {
+    "normal": "view-normal.png",
+    "hover": "view-hover.png",
+    "pressed": "view-pressed.png",
+    "disabled": "view-disabled.png"
+   },
+   "when": [
+    "library"
+   ]
+  },
+  {
+   "type": "button",
+   "action": "library.random",
+   "label": "Pick a random game",
+   "rect": [
+    1125,
+    418,
+    93,
+    44
+   ],
+   "shape": "M 1144.9 427.0 L 1197.1 427.0 A 12.9 12.9 0 0 1 1210.0 439.9 L 1210.0 440.1 A 12.9 12.9 0 0 1 1197.1 453.0 L 1144.9 453.0 A 12.9 12.9 0 0 1 1132.0 440.1 L 1132.0 439.9 A 12.9 12.9 0 0 1 1144.9 427.0 Z",
+   "images": {
+    "normal": "pick-normal.png",
+    "hover": "pick-hover.png",
+    "pressed": "pick-pressed.png",
+    "disabled": "pick-disabled.png"
+   },
+   "when": [
+    "library"
+   ]
+  },
+  {
+   "type": "button",
+   "action": "library.refresh",
+   "label": "Refresh the library",
+   "rect": [
+    1219,
+    419,
+    86,
+    42
+   ],
+   "shape": "M 1237.9 428.0 L 1285.1 428.0 A 11.9 11.9 0 0 1 1297.0 439.9 L 1297.0 440.1 A 11.9 11.9 0 0 1 1285.1 452.0 L 1237.9 452.0 A 11.9 11.9 0 0 1 1226.0 440.1 L 1226.0 439.9 A 11.9 11.9 0 0 1 1237.9 428.0 Z",
+   "images": {
+    "normal": "refresh-normal.png",
+    "hover": "refresh-hover.png",
+    "pressed": "refresh-pressed.png",
+    "disabled": "refresh-disabled.png"
+   },
+   "when": [
+    "library"
+   ]
+  },
+  {
+   "type": "button",
+   "action": "library.filter",
+   "label": "Filter the library",
+   "rect": [
+    182,
+    482,
+    107,
+    29
+   ],
+   "shape": "M 195.9 484.5 L 274.1 484.5 A 11.9 11.9 0 0 1 286.0 496.4 L 286.0 496.6 A 11.9 11.9 0 0 1 274.1 508.5 L 195.9 508.5 A 11.9 11.9 0 0 1 184.0 496.6 L 184.0 496.4 A 11.9 11.9 0 0 1 195.9 484.5 Z",
+   "images": {
+    "normal": "filter-normal.png",
+    "hover": "filter-hover.png",
+    "pressed": "filter-pressed.png",
+    "disabled": "filter-disabled.png"
+   },
+   "when": [
+    "library"
+   ]
+  },
+  {
+   "type": "button",
+   "action": "library.search",
+   "label": "Search",
+   "rect": [
+    402,
+    478,
+    37,
+    37
+   ],
+   "shape": "M 419.9 480.0 L 420.1 480.0 A 15.9 15.9 0 0 1 436.0 495.9 L 436.0 496.1 A 15.9 15.9 0 0 1 420.1 512.0 L 419.9 512.0 A 15.9 15.9 0 0 1 404.0 496.1 L 404.0 495.9 A 15.9 15.9 0 0 1 419.9 480.0 Z",
+   "images": {
+    "normal": "find-normal.png",
+    "hover": "find-hover.png",
+    "pressed": "find-pressed.png",
+    "disabled": "find-disabled.png"
+   },
+   "when": [
+    "library"
+   ]
+  },
+  {
+   "type": "text",
+   "bind": "game.primary",
+   "rect": [
+    818,
+    385.0,
+    126,
+    33.0
+   ],
+   "fontSize": 22,
+   "color": "#15180A",
+   "align": "left",
+   "when": [
+    "library"
+   ],
+   "bold": true,
+   "italic": true
+  },
+  {
+   "type": "text",
+   "bind": "library.filter",
+   "rect": [
+    195,
+    486.5,
+    66,
+    21.0
+   ],
+   "fontSize": 14,
+   "color": "#EEF3FF",
+   "align": "left",
+   "when": [
+    "library"
+   ]
+  },
+  {
+   "type": "text",
+   "bind": "library.count",
+   "rect": [
+    349,
+    449.5,
+    46,
+    21.8
+   ],
+   "fontSize": 14.5,
+   "color": "#7FF0FF",
+   "align": "left",
+   "when": [
+    "library"
+   ]
+  },
+  {
+   "type": "text",
+   "bind": "game.genres",
+   "rect": [
+    809,
+    572.5,
+    118,
+    21.8
+   ],
+   "fontSize": 14.5,
+   "color": "#EEF3FF",
+   "align": "left",
+   "when": [
+    "library"
+   ]
+  },
+  {
+   "type": "text",
+   "bind": "game.released",
+   "rect": [
+    809,
+    594.0,
+    118,
+    21.8
+   ],
+   "fontSize": 14.5,
+   "color": "#EEF3FF",
+   "align": "left",
+   "when": [
+    "library"
+   ]
+  },
+  {
+   "type": "text",
+   "bind": "game.players",
+   "rect": [
+    809,
+    616.0,
+    118,
+    21.8
+   ],
+   "fontSize": 14.5,
+   "color": "#EEF3FF",
+   "align": "left",
+   "when": [
+    "library"
+   ]
+  },
+  {
+   "type": "text",
+   "bind": "game.size",
+   "rect": [
+    809,
+    638.0,
+    118,
+    21.8
+   ],
+   "fontSize": 14.5,
+   "color": "#EEF3FF",
+   "align": "left",
+   "when": [
+    "library"
+   ]
+  },
+  {
+   "type": "text",
+   "bind": "game.lastPlayed",
+   "rect": [
+    809,
+    660.0,
+    118,
+    21.8
+   ],
+   "fontSize": 14.5,
+   "color": "#EEF3FF",
+   "align": "left",
+   "when": [
+    "library"
+   ]
+  },
+  {
+   "type": "text",
+   "bind": "server.status",
+   "rect": [
+    1258,
+    179.6,
+    70,
+    20.2
+   ],
+   "fontSize": 13.5,
+   "color": "#7FF0FF",
+   "align": "left",
+   "when": [
+    "library"
+   ]
+  },
+  {
+   "type": "text",
+   "bind": "library.count",
+   "rect": [
+    1258,
+    196.6,
+    70,
+    20.2
+   ],
+   "fontSize": 13.5,
+   "color": "#EEF3FF",
+   "align": "left",
+   "when": [
+    "library"
+   ]
+  },
+  {
+   "type": "text",
+   "bind": "players.playing",
+   "rect": [
+    1258,
+    213.6,
+    70,
+    20.2
+   ],
+   "fontSize": 13.5,
+   "color": "#EEF3FF",
+   "align": "left",
+   "when": [
+    "library"
+   ]
+  },
+  {
+   "type": "image",
+   "image": "stats.png",
+   "rect": [
+    205,
+    836,
+    62,
+    76
+   ],
+   "when": [
+    "library"
+   ]
+  },
+  {
+   "type": "image",
+   "image": "pulse.png",
+   "rect": [
+    182,
+    802,
+    38,
+    32
+   ],
+   "when": [
+    "library"
+   ]
+  },
+  {
+   "type": "text",
+   "bind": "player.name",
+   "rect": [
+    274,
+    837.6,
+    98,
+    20.2
+   ],
+   "fontSize": 13.5,
+   "color": "#EEF3FF",
+   "align": "left",
+   "when": [
+    "library"
+   ]
+  },
+  {
+   "type": "text",
+   "bind": "library.count",
+   "rect": [
+    274,
+    854.6,
+    98,
+    20.2
+   ],
+   "fontSize": 13.5,
+   "color": "#EEF3FF",
+   "align": "left",
+   "when": [
+    "library"
+   ]
+  },
+  {
+   "type": "text",
+   "bind": "library.installed",
+   "rect": [
+    274,
+    871.6,
+    98,
+    20.2
+   ],
+   "fontSize": 13.5,
+   "color": "#EEF3FF",
+   "align": "left",
+   "when": [
+    "library"
+   ]
+  },
+  {
+   "type": "text",
+   "bind": "library.playTime",
+   "rect": [
+    274,
+    888.6,
+    98,
+    20.2
+   ],
+   "fontSize": 13.5,
+   "color": "#EEF3FF",
+   "align": "left",
+   "when": [
+    "library"
+   ]
+  },
+  {
+   "type": "text",
+   "bind": "library.playTime",
+   "rect": [
+    1358,
+    430.6,
+    56,
+    20.2
+   ],
+   "fontSize": 13.5,
+   "color": "#EEF3FF",
+   "align": "right",
+   "when": [
+    "library"
+   ]
+  },
+  {
+   "type": "text",
+   "bind": "download.title",
+   "rect": [
+    684,
+    861.5,
+    280,
+    21.8
+   ],
+   "fontSize": 14.5,
+   "color": "#EEF3FF",
+   "align": "left",
+   "when": [
+    "library"
+   ],
+   "empty": "Nothing installing"
+  },
+  {
+   "type": "text",
+   "bind": "download.speed",
+   "rect": [
+    930,
+    863.1,
+    92,
+    19.5
+   ],
+   "fontSize": 13,
+   "color": "#7FF0FF",
+   "align": "right",
+   "when": [
+    "library"
+   ]
+  },
+  {
+   "type": "text",
+   "bind": "download.detail",
+   "rect": [
+    1036,
+    877.1,
+    154,
+    19.5
+   ],
+   "fontSize": 13,
+   "color": "#EEF3FF",
+   "align": "left",
+   "when": [
+    "library"
+   ]
+  },
+  {
+   "type": "progress",
+   "bind": "download.progress",
+   "image": "progress.png",
+   "rect": [
+    672,
+    880,
+    352,
+    21
+   ],
+   "when": [
+    "library"
+   ]
+  },
+  {
+   "type": "text",
+   "bind": "game.title",
+   "rect": [
+    629,
+    1007.0,
+    270,
+    21.0
+   ],
+   "fontSize": 14,
+   "color": "#7FF0FF",
+   "align": "left"
+  },
+  {
+   "type": "text",
+   "bind": "library.position",
+   "rect": [
+    905,
+    1008.1,
+    100,
+    19.5
+   ],
+   "fontSize": 13,
+   "color": "#EEF3FF",
+   "align": "right"
+  },
+  {
+   "type": "image",
+   "image": "lamp-off.png",
+   "rect": [
+    1329,
+    150,
+    24,
+    24
+   ],
+   "when": [
+    "library",
+    "offline"
+   ]
+  },
+  {
+   "type": "image",
+   "image": "lamp-on.png",
+   "rect": [
+    1329,
+    150,
+    24,
+    24
+   ],
+   "when": [
+    "library",
+    "online"
+   ]
+  },
+  {
+   "type": "panel",
+   "view": "library.list",
+   "rect": [
+    166,
+    518,
+    272,
+    235
+   ],
+   "when": [
+    "library"
+   ],
+   "fontSize": 14,
+   "color": "#EEF3FF",
+   "accent": "#F2FF7A",
+   "rowHeight": 23.5,
+   "insets": [
+    [
+     0,
+     16
+    ],
+    [
+     30,
+     11
+    ],
+    [
+     60,
+     7
+    ],
+    [
+     85,
+     9
+    ],
+    [
+     112,
+     20
+    ],
+    [
+     140,
+     29
+    ],
+    [
+     163,
+     38
+    ],
+    [
+     190,
+     50
+    ],
+    [
+     212,
+     60
+    ],
+    [
+     235,
+     72
+    ]
+   ],
+   "scroll": [
+    437,
+    532,
+    17,
+    197
+   ],
+   "images": {
+    "selected": "row.png",
+    "installed": "installed.png",
+    "missing": "missing.png",
+    "thumb": "thumb.png"
+   }
+  },
+  {
+   "type": "panel",
+   "view": "library.search",
+   "rect": [
+    302,
+    486,
+    84,
+    21
+   ],
+   "when": [
+    "library"
+   ],
+   "fontSize": 14,
+   "color": "#EEF3FF",
+   "accent": "#7FF0FF"
+  },
+  {
+   "type": "panel",
+   "view": "game.cover",
+   "rect": [
+    695,
+    145,
+    385,
+    212
+   ],
+   "shape": "M 696 253.3 L 695.7 249.9 L 695.4 246.2 L 695.2 242.4 L 695.1 238.5 L 695.2 234.6 L 695.5 230.8 L 695.9 227 L 696.7 223.3 L 697.6 219.8 L 698.8 216.4 L 700.2 213.1 L 701.7 209.8 L 703.5 206.5 L 705.4 203.3 L 707.6 200 L 710 196.7 L 712.6 193.3 L 715.5 189.8 L 718.6 186.2 L 721.9 182.7 L 725.3 179.3 L 729 176 L 732.8 172.9 L 736.7 170 L 740.7 167.4 L 745.1 164.9 L 749.5 162.6 L 754.2 160.4 L 758.9 158.4 L 763.7 156.6 L 768.5 154.9 L 773.3 153.3 L 778.1 152 L 782.9 150.8 L 787.8 149.8 L 792.7 149 L 797.7 148.2 L 802.8 147.6 L 808 147.1 L 813.3 146.7 L 818.8 146.3 L 824.4 146 L 830.1 145.9 L 835.8 145.8 L 841.7 145.9 L 847.7 146 L 853.8 146.3 L 860 146.7 L 866.4 147.1 L 872.9 147.7 L 879.7 148.4 L 886.5 149.2 L 893.3 150.1 L 900.1 151 L 906.8 152.1 L 913.3 153.3 L 919.8 154.6 L 926.2 156.1 L 932.6 157.6 L 939 159.3 L 945.2 161 L 951.4 162.8 L 957.4 164.7 L 963.3 166.7 L 969.1 168.7 L 974.9 170.8 L 980.5 173 L 986 175.3 L 991.4 177.7 L 996.7 180.1 L 1001.8 182.5 L 1006.7 185 L 1011.4 187.5 L 1015.9 190 L 1020.2 192.5 L 1024.4 195.1 L 1028.4 197.8 L 1032.4 200.6 L 1036.2 203.5 L 1040 206.7 L 1043.8 210 L 1047.5 213.6 L 1051.1 217.3 L 1054.7 221.1 L 1058.1 225.1 L 1061.2 229 L 1064.1 232.9 L 1066.7 236.7 L 1068.9 240.5 L 1071 244.4 L 1072.7 248.4 L 1074.3 252.4 L 1075.6 256.3 L 1076.7 260 L 1077.6 263.5 L 1078.3 266.7 L 1078.8 269.6 L 1079 272.2 L 1079.1 274.6 L 1078.9 276.9 L 1078.5 279 L 1078 281 L 1077.4 283 L 1076.7 285 L 1075.9 287 L 1074.9 288.9 L 1073.8 290.7 L 1072.6 292.5 L 1071.3 294.1 L 1069.8 295.7 L 1068.3 297.1 L 1066.7 298.3 L 1065 299.4 L 1063.4 300.4 L 1061.8 301.2 L 1060 301.9 L 1058 302.5 L 1055.7 303.1 L 1053.1 303.6 L 1050 304 L 1046.3 304.4 L 1041.9 304.6 L 1037.1 304.7 L 1032.1 304.7 L 1027 304.8 L 1022 304.9 L 1017.4 305 L 1013.3 305.3 L 1009.7 305.7 L 1006.4 306.2 L 1003.3 306.8 L 1000.4 307.3 L 997.7 308 L 995.1 308.6 L 992.5 309.3 L 990 310 L 987.6 310.7 L 985.3 311.5 L 983.2 312.3 L 981.1 313.1 L 979.2 314 L 977.2 314.8 L 975.3 315.7 L 973.3 316.7 L 971.4 317.6 L 969.6 318.6 L 967.9 319.5 L 966.1 320.5 L 964.4 321.6 L 962.5 322.6 L 960.5 323.8 L 958.3 325 L 956 326.3 L 953.4 327.6 L 950.8 329.1 L 948 330.5 L 945.2 332 L 942.4 333.6 L 939.5 335.1 L 936.7 336.7 L 933.8 338.3 L 930.9 340.1 L 927.9 341.9 L 924.9 343.7 L 921.9 345.5 L 919 347.2 L 916.1 348.7 L 913.3 350 L 910.8 351.1 L 908.6 352 L 906.5 352.8 L 904.4 353.5 L 902.2 354 L 899.7 354.5 L 896.8 354.9 L 893.3 355.3 L 889.3 355.7 L 884.7 355.9 L 879.8 356.1 L 874.6 356.3 L 869.2 356.3 L 863.8 356.3 L 858.5 356.2 L 853.3 356 L 848.3 355.7 L 843.3 355.4 L 838.3 355.1 L 833.3 354.6 L 828.3 354 L 823.3 353.4 L 818.3 352.6 L 813.3 351.7 L 808.3 350.6 L 803.2 349.4 L 798 348 L 792.9 346.6 L 787.8 345.1 L 782.9 343.4 L 778 341.7 L 773.3 340 L 768.8 338.2 L 764.3 336.3 L 759.9 334.4 L 755.6 332.4 L 751.5 330.3 L 747.5 328.1 L 743.6 325.8 L 740 323.3 L 736.5 320.7 L 733.3 318 L 730.2 315.1 L 727.2 312.1 L 724.4 309 L 721.7 306 L 719.1 303 L 716.7 300 L 714.3 297.1 L 712.1 294.2 L 710 291.2 L 708.1 288.3 L 706.2 285.4 L 704.6 282.5 L 703 279.6 L 701.7 276.7 L 700.5 273.8 L 699.4 271 L 698.6 268.2 L 697.9 265.4 L 697.3 262.6 L 696.8 259.6 L 696.3 256.6 Z",
+   "when": [
+    "library"
+   ],
+   "fontSize": 26,
+   "color": "#FFF3A8",
+   "bold": true,
+   "italic": true
+  },
+  {
+   "type": "panel",
+   "view": "library.mostPlayed",
+   "rect": [
+    1136,
+    314,
+    278,
+    108
+   ],
+   "when": [
+    "library"
+   ],
+   "fontSize": 14,
+   "color": "#9CC4FF",
+   "accent": "#FFE03A",
+   "rowHeight": 21.5
+  },
+  {
+   "type": "panel",
+   "view": "library.recent",
+   "rect": [
+    1088,
+    520,
+    320,
+    112
+   ],
+   "when": [
+    "library"
+   ],
+   "fontSize": 14,
+   "color": "#EEF3FF",
+   "rowHeight": 22.4
+  },
+  {
+   "type": "panel",
+   "view": "players.playing",
+   "rect": [
+    1094,
+    694,
+    306,
+    96
+   ],
+   "when": [
+    "library"
+   ],
+   "fontSize": 14,
+   "color": "#EEF3FF",
+   "rowHeight": 23.5
+  }
+ ]
+}

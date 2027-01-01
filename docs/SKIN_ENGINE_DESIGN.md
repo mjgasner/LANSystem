@@ -27,7 +27,7 @@ Every change is undone when the skin is removed. Maximizing or entering big scre
 
 ## Package format, version 1
 
-A folder with `skin.json` and PNG or JPEG files. `Assets/Skins/Reactor` is a complete example.
+A folder with `skin.json` and PNG or JPEG files. `Assets/Skins/Reactor` is a frame around the standard pages; `Assets/Skins/Orbital` draws the library itself. Skins share nothing: each folder holds everything it uses.
 
 | Field | Meaning |
 |---|---|
@@ -37,15 +37,39 @@ A folder with `skin.json` and PNG or JPEG files. `Assets/Skins/Reactor` is a com
 | `imageScale` | Artwork pixels per unit. Reactor ships at 2 for high-DPI screens |
 | `body` | The main artwork |
 | `outline` | Window shape as SVG path data. Prefix `F1` and wind a contour the other way to cut a hole |
-| `content` | `rect` for the pages (at least 600x400) and an optional `shape` |
-| `elements` | `button`, `text` or `progress`, each with a `rect` |
+| `font` | A font family in the folder. Bundled skins only, because fonts are parsed by native code |
+| `content` | `rect` for the pages (at least 600x400), an optional `shape`, an `inset` that keeps signed-in pages off curved edges, and a `frame` image shown only behind a page |
+| `elements` | `button`, `text`, `progress`, `image` or `panel`, each with a `rect` and an optional `when` |
+
+`when` lists what must all be true: `library` (the skin's own library is on show), `page` (one of the launcher's pages is), `online`, `offline`, `downloading`.
 
 **Buttons** have an `action`, a `label` for tooltips and screen readers, an optional click `shape`, and images for `normal`, `hover`, `pressed`, `disabled` and `selected`. Only `normal` is required.
 
-- Window: `window.minimize`, `window.menu`, `window.close`. All three are required, so a skin can't trap anyone.
-- Launcher: `nav.library`, `nav.depot`, `nav.downloads`, `nav.settings`, `nav.back`, `library.refresh`, `chat.open`.
+- Window: `window.minimize`, `window.menu`, `window.close`. All three are required, so a skin can't trap anyone. Also `window.maximize`, which shows the standard window until it is restored.
+- Launcher: `nav.library`, `nav.depot`, `nav.downloads`, `nav.settings`, `nav.back`, `chat.open`.
+- Library: `library.refresh`, `library.filter`, `library.installed`, `library.previous`, `library.next`, `library.random`, `library.search`.
+- The chosen game: `game.primary` (install, launch, update or stop), `game.play`, `game.stop`, `game.menu`, `game.page`, `game.manage`, `game.verify`, `game.folder`, `game.manual`.
 
-**Text** shows `page.title`, `player.name`, `launcher.status`, `download.title` or `download.speed`. The status is the game downloading, or OFFLINE; after losing the server the launcher retries for about 40 seconds before it counts as offline. **Progress** shows `download.progress`.
+**Text** shows one of:
+
+- `page.title`, `player.name`, `launcher.status`, `server.status`, `players.playing`
+- `download.title`, `download.speed`, `download.detail`
+- `library.count`, `library.installed`, `library.filter`, `library.position`, `library.playTime`
+- `game.title`, `game.primary`, `game.genres`, `game.released`, `game.players`, `game.size`, `game.lastPlayed`
+
+ The status is the game downloading, or OFFLINE; after losing the server the launcher retries for about 40 seconds before it counts as offline. **Progress** shows `download.progress`.
+
+**Panels** are live views:
+
+| View | Shows |
+|---|---|
+| `library.list` | The library. `insets` let rows follow a slanted edge, and `scroll` is the track for a `thumb` image |
+| `library.search` | The search box |
+| `library.recent`, `library.mostPlayed` | This computer's play sessions |
+| `game.cover` | The chosen game's background picture, or its cover, cut to `shape` |
+| `players.playing` | Who on the server is in a game |
+
+A skin with a `library.list` replaces the library page and the game page's buttons. The pages appear, in the frame, for everything else: depot, downloads, settings, sign-in and a game's full page.
 
 Any part of the body that isn't a control drags the window.
 
@@ -62,21 +86,21 @@ Skin buttons are real buttons: Tab, Enter, gamepad navigation, screen reader nam
 
 ## Older PCs
 
-- Text keeps its normal size. A skin shrinks to fit the screen down to 85%; below that the standard window is used.
+- Text keeps its normal size. Skins shrink to fit the screen down to 66%, as long as the pages keep a width of 780; below that the standard window is used.
 - Artwork is static, so an idle skin should redraw nothing.
-- Each skin's artwork is decoded in full: Reactor's body takes about 14 MB. Decode to the size shown in M1.
+- Each skin's artwork is decoded in full: Reactor's body takes about 14 MB, Orbital's about 25 MB and its page frame 17 MB. Decode to the size shown in M1.
 - Cost on a dual-core PC with 4 GB and a hard drive is **not measured**.
 
 ## Try it
 
-Set `LANCOMMANDER_SKIN` to `Reactor`, or to the full path of a skin folder, before starting the launcher. In a Debug build, `LANCOMMANDER_FIXTURE=Skin.Library` previews it with sample data and no server.
+Set `LANCOMMANDER_SKIN` to `Orbital` or `Reactor`, or to the full path of a skin folder, before starting the launcher. In a Debug build, `LANCOMMANDER_FIXTURE=Skin.Orbital` or `Skin.Library` previews one with sample data and no server.
 
-`node Scripts/skins/reactor.mjs` redraws the artwork.
+`node Scripts/skins/reactor.mjs` redraws Reactor's artwork. Orbital's comes from a painted picture with its text removed.
 
 ## Left for M1
 
 - Choose a skin in Settings, save the choice, and switch without restarting.
-- Animated elements, detached panels, sliders, and showing elements only in some states, such as offline or update available. Those two notices sit in the standard title bar, so a skin hides them today.
+- Animated elements, detached panels and sliders. The offline and update notices sit in the standard title bar, so a skin hides them; Orbital shows offline itself.
 - A page layout for skins: the standard rail and footer repeat the skin's own buttons, and at this width the footer's download numbers touch its progress bar.
 - Resizing by a skin's edges. Skinned windows are a fixed size.
 - Sharing skins as a single file, and a guide for making them.

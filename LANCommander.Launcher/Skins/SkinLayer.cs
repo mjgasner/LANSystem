@@ -1,8 +1,12 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
+using Avalonia.VisualTree;
+using LANCommander.Launcher.Controls;
+using LANCommander.Launcher.ViewModels.Components;
 
 namespace LANCommander.Launcher.Skins;
 
@@ -10,6 +14,8 @@ namespace LANCommander.Launcher.Skins;
 internal sealed class SkinLayer : Canvas, IDisposable
 {
     private readonly SkinState _state;
+
+    internal SkinState State => _state;
     private readonly List<Action> _updates = [];
 
     /// <summary>Raised for the actions only the window can carry out.</summary>
@@ -27,14 +33,19 @@ internal sealed class SkinLayer : Canvas, IDisposable
             var control = element.Type switch
             {
                 SkinElementType.Button => CreateButton(skin, element),
-                SkinElementType.Text => CreateText(element),
-                _ => CreateProgress(skin, element),
+                SkinElementType.Text => CreateText(skin, element),
+                SkinElementType.Progress => CreateProgress(skin, element),
+                SkinElementType.Image => new Image { Source = skin.Image(element.Image!), Stretch = Stretch.Fill, IsHitTestVisible = false },
+                _ => SkinPanels.Create(skin, element, state, _updates),
             };
 
             SetLeft(control, element.Rect[0]);
             SetTop(control, element.Rect[1]);
             control.Width = element.Rect[2];
             control.Height = element.Rect[3];
+
+            if (element.When.Count > 0)
+                _updates.Add(() => control.IsVisible = element.When.All(_state.Is));
 
             Children.Add(control);
         }
@@ -57,16 +68,28 @@ internal sealed class SkinLayer : Canvas, IDisposable
 
         button.Click += (_, _) =>
         {
-            // Commands are looked up per click: the shell's are the same objects the standard buttons use
-            if (_state.Command(button.Action) is { } command)
+            switch (button.Action)
             {
-                if (command.CanExecute(null))
-                    command.Execute(null);
+                case SkinActions.GameMenu when _state.Game is { } game:
+                    ShowGameMenu(button, game.ActionBar);
+                    break;
+
+                case SkinActions.Filter when _state.Library is { } library:
+                    _state.ShowLibrary();
+                    SkinPanels.CreateFilterMenu(library).ShowAt(button);
+                    break;
+
+                case SkinActions.Search:
+                    _state.ShowLibrary();
+                    this.GetVisualDescendants().OfType<TextBox>().FirstOrDefault()?.Focus();
+                    break;
+
+                default:
+                    if (!_state.Run(button.Action))
+                        WindowActionRequested?.Invoke(button);
+
+                    break;
             }
-            else if (button.Action == SkinActions.Back)
-                _state.GoBack();
-            else
-                WindowActionRequested?.Invoke(button);
         };
 
         _updates.Add(() =>
@@ -78,7 +101,15 @@ internal sealed class SkinLayer : Canvas, IDisposable
         return button;
     }
 
-    private Control CreateText(SkinElement element)
+    private static void ShowGameMenu(Control button, GameActionBarViewModel game)
+    {
+        var menu = GameContextMenu.CreateFlyout(game);
+
+        menu.Closed += (_, _) => GameContextMenu.DetachBinder(menu);
+        menu.ShowAt(button);
+    }
+
+    private Control CreateText(Skin skin, SkinElement element)
     {
         var text = new TextBlock
         {
@@ -92,8 +123,9 @@ internal sealed class SkinLayer : Canvas, IDisposable
                 _ => TextAlignment.Left,
             },
             IsHitTestVisible = false,
-            Classes = { "Mono" },
         };
+
+        SkinPanels.SetFont(text, skin, element);
 
         _updates.Add(() => text.Text = _state.Text(element.Bind!) is { Length: > 0 } value ? value : element.Empty);
 

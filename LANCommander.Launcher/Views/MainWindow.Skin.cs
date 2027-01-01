@@ -27,8 +27,11 @@ public partial class MainWindow
     /// <summary>A bundled skin's name, or the full path of a folder holding one.</summary>
     public const string SkinVariable = "LANCOMMANDER_SKIN";
 
-    /// <summary>Below this the opening is too small for the launcher's pages, so the standard window is used.</summary>
-    private const double MinSkinScale = 0.85;
+    /// <summary>With an opening narrower than this on screen the launcher's pages don't fit, so the standard window is used.</summary>
+    private const double MinPageWidth = 780;
+
+    /// <summary>Below this a skin's text is too small to read, however large its opening.</summary>
+    private const double MinSkinScale = 0.66;
 
     private readonly List<Action> _undoSkin = [];
 
@@ -111,7 +114,7 @@ public partial class MainWindow
 
         _skinScale = FitSkin(skin.Size);
 
-        if (_skinScale < MinSkinScale)
+        if (_skinScale < MinSkinScale || skin.Content.Width * _skinScale < Math.Min(MinPageWidth, skin.Content.Width))
             return;
 
         try
@@ -163,7 +166,7 @@ public partial class MainWindow
         // Any part of the skin that isn't a control moves the window
         body.PointerPressed += TitleBarDragRegion_PointerPressed;
 
-        var state = new SkinState(main, App.Services?.GetService<INavigationService>());
+        var state = new SkinState(main, App.Services?.GetService<INavigationService>(), skin.ShowsLibrary);
         var layer = new SkinLayer(skin, state);
         RenderOptions.SetBitmapInterpolationMode(layer, Avalonia.Media.Imaging.BitmapInterpolationMode.HighQuality);
 
@@ -182,6 +185,9 @@ public partial class MainWindow
             state.Dispose();
         });
 
+        if (skin.ShowsLibrary)
+            FollowSkinPage(skin, main, state, scale);
+
         ShapeWindow();
         Opened += OnSkinShapeChanged;
         ScalingChanged += OnSkinShapeChanged;
@@ -191,6 +197,71 @@ public partial class MainWindow
             Opened -= OnSkinShapeChanged;
             ScalingChanged -= OnSkinShapeChanged;
             UnshapeWindow();
+        });
+    }
+
+    /// <summary>For a skin that draws the library itself: shows the pages, and the artwork behind them, only for the rest.</summary>
+    private void FollowSkinPage(Skin skin, MainWindowViewModel main, SkinState state, double scale)
+    {
+        Image? frame = null;
+
+        if (skin.Definition.Content.Frame is { } definition)
+        {
+            frame = new Image
+            {
+                Source = skin.Image(definition.Image),
+                Stretch = Stretch.Fill,
+                ZIndex = -1,
+                Width = definition.Rect[2] * scale,
+                Height = definition.Rect[3] * scale,
+                Margin = new Thickness(definition.Rect[0] * scale, definition.Rect[1] * scale, 0, 0),
+                HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Left,
+                VerticalAlignment = Avalonia.Layout.VerticalAlignment.Top,
+            };
+
+            RenderOptions.SetBitmapInterpolationMode(frame, Avalonia.Media.Imaging.BitmapInterpolationMode.HighQuality);
+            frame.PointerPressed += TitleBarDragRegion_PointerPressed;
+            RootGrid.Children.Add(frame);
+        }
+
+        IDisposable? hidden = null;
+        IDisposable? inset = null;
+
+        void Update()
+        {
+            var showPage = state.Is(SkinCondition.Page);
+
+            if (frame != null)
+                frame.IsVisible = showPage;
+
+            if (!main.IsShellActive)
+            {
+                inset?.Dispose();
+                inset = null;
+            }
+            else if (skin.Definition.Content.Inset is { } sides)
+                inset ??= MainContent.SetValue(PaddingProperty, new Thickness(sides[0], sides[1], sides[2], sides[3]) * scale, BindingPriority.Animation);
+
+            if (showPage)
+            {
+                hidden?.Dispose();
+                hidden = null;
+            }
+            else
+                hidden ??= MainContent.SetValue(IsVisibleProperty, false, BindingPriority.Animation);
+        }
+
+        state.Changed += Update;
+        Update();
+
+        _undoSkin.Add(() =>
+        {
+            state.Changed -= Update;
+            hidden?.Dispose();
+            inset?.Dispose();
+
+            if (frame != null)
+                RootGrid.Children.Remove(frame);
         });
     }
 
@@ -219,6 +290,11 @@ public partial class MainWindow
         {
             case SkinActions.Minimize:
                 WindowState = WindowState.Minimized;
+                break;
+
+            case SkinActions.Maximize:
+                // No room for a shape there, so this shows the standard window until it's restored
+                WindowState = WindowState.Maximized;
                 break;
 
             case SkinActions.Close:

@@ -2,10 +2,12 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Avalonia.VisualTree;
 using LANCommander.Launcher.Settings.Enums;
 using LANCommander.Launcher.Skins;
 using LANCommander.Launcher.ViewModels;
 using LANCommander.Launcher.Views;
+using LANCommander.SDK.Models;
 
 namespace LANCommander.Launcher.Fixtures.Sets;
 
@@ -38,7 +40,80 @@ public static class SkinFixtures
         {
             Prepare = (_, window) => OverlayFixtures.AddToOverlayLayer(window, new AlertOverlay("Plugins Installed", "Restart the launcher to start using them.")),
         },
+
+        Orbital("Skin.Orbital", "The library in the Orbital skin, its panels showing an installed game", context =>
+        {
+            Seed(context);
+
+            return context.ShellWindow(GameDetailFixtures.Fill(context.Shell.GameDetailViewModel, FixtureGames.Quake3));
+        }),
+
+        Orbital("Skin.Orbital.Depot", "The depot in the Orbital skin's page frame", context =>
+        {
+            Seed(context);
+
+            DepotFixtures.FillHome(context.Shell.DepotViewModel);
+
+            return context.ShellWindow(context.Shell.DepotViewModel);
+        }),
+
+        Orbital("Skin.Orbital.Settings", "Settings in the Orbital skin's page frame", context =>
+        {
+            Seed(context);
+
+            return context.ShellWindow(context.Shell.SettingsViewModel);
+        }),
+
+        Orbital("Skin.Orbital.SignIn", "Signing in with the Orbital skin on", context =>
+        {
+            context.Main.LoginViewModel.ServerAddress = FixtureContext.ServerAddress;
+
+            return context.MainWindow(context.Main.LoginViewModel);
+        }),
     ];
+
+    private static void Seed(FixtureContext context)
+    {
+        var library = context.Shell.LibraryViewModel;
+
+        library.SeedFixture(FixtureGames.Library.Select(g => g.ToItem(libraryBadge: false)));
+        library.SelectedGame = library.Games.FirstOrDefault(g => g.Id == FixtureGames.Quake3.Id);
+        context.Shell.Profile.Alias = "Player One";
+
+        DownloadFixtures.SeedQueue(context.Shell.DownloadQueue, expanded: false);
+    }
+
+    private static ViewFixture Orbital(string name, string description, Func<FixtureContext, MainWindow> create) =>
+        new(name, description, context =>
+        {
+            var window = create(context);
+
+            window.ApplySkin(Skin.Load("Orbital"));
+
+            return window;
+        })
+        {
+            Width = 1448,
+            Height = 1086,
+            Prepare = (_, window) => window.GetVisualDescendants().OfType<SkinLayer>().Single().State.SeedFixture(History, Playing, FixtureContext.Now),
+        };
+
+    private static IReadOnlyList<SkinPlayedGame> History { get; } =
+        new (FixtureGame Game, int DaysAgo, double Hours)[]
+        {
+            (FixtureGames.Quake3, 0, 214), (FixtureGames.UnrealTournament2004, 1, 176.5), (FixtureGames.StarCraft, 3, 98),
+            (FixtureGames.Halo, 12, 41.5), (FixtureGames.Worms, 30, 6.2), (FixtureGames.Diablo2, 45, 0.5),
+        }
+        .Select(g => new SkinPlayedGame(g.Game.Id, g.Game.Title, FixtureContext.Now.ToUniversalTime().AddDays(-g.DaysAgo), TimeSpan.FromHours(g.Hours)))
+        .ToList();
+
+    private static IReadOnlyList<UserPresence> Playing { get; } =
+        new (string Name, FixtureGame Game)[]
+        {
+            ("Alex", FixtureGames.Quake3), ("Jordan", FixtureGames.UnrealTournament2004), ("Sam", FixtureGames.StarCraft),
+        }
+        .Select(p => new UserPresence { UserId = FixtureGames.IdFor("user " + p.Name), UserName = p.Name, GameId = p.Game.Id, GameTitle = p.Game.Title })
+        .ToList();
 
     private static ViewFixture Skinned(string name, string description, Func<FixtureContext, MainWindow> create) =>
         new(name, description, context =>

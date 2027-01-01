@@ -28,6 +28,8 @@ public sealed partial class Skin : IDisposable
 
     private static readonly string[] ButtonStates = ["normal", "hover", "pressed", "disabled", "selected"];
 
+    private static readonly string[] PanelImages = ["selected", "installed", "missing", "thumb"];
+
     private const long MaxFileBytes = 16 * 1024 * 1024;
     private const long MaxImagePixels = 16_000_000;
     private const int MaxElements = 200;
@@ -40,7 +42,13 @@ public sealed partial class Skin : IDisposable
     public Size Size { get; }
     public Rect Content { get; }
 
-    private Skin(SkinDefinition definition, Func<string, Stream> open)
+    /// <summary>The skin's own font, if it has one.</summary>
+    public FontFamily? Font { get; }
+
+    /// <summary>Whether the skin draws the library itself, and only opens for the launcher's other pages.</summary>
+    public bool ShowsLibrary { get; }
+
+    private Skin(SkinDefinition definition, Func<string, Stream> open, string? fontFolder)
     {
         Definition = definition;
 
@@ -60,9 +68,30 @@ public sealed partial class Skin : IDisposable
         if (definition.Content.Shape is { } contentShape)
             ReadShape(contentShape, "content shape");
 
+        if (definition.Content.Inset is { } inset)
+            Require(inset is [>= 0, >= 0, >= 0, >= 0] && Content.Width - inset[0] - inset[2] >= 600 && Content.Height - inset[1] - inset[3] >= 400,
+                "content inset must be four numbers that leave at least 600x400");
+
+        if (definition.Content.Frame is { } frame)
+            ReadRect(frame.Rect, "content frame");
+
+        if (definition.Font is { } font)
+        {
+            Require(FontName().IsMatch(font), $"'{font}' is not a font family name");
+
+            // Font files are parsed by native code, so only the launcher's own are loaded
+            if (fontFolder != null)
+                Font = new FontFamily($"{fontFolder}#{font}");
+        }
+
+        ShowsLibrary = definition.Elements.Any(e => e is { Type: SkinElementType.Panel, View: SkinViews.LibraryList });
+
         try
         {
             LoadImage(definition.Body, open);
+
+            if (definition.Content.Frame != null)
+                LoadImage(definition.Content.Frame.Image, open);
 
             foreach (var element in definition.Elements)
                 ReadElement(element, open);
@@ -88,10 +117,10 @@ public sealed partial class Skin : IDisposable
 
         Require(FolderName().IsMatch(nameOrPath), $"'{nameOrPath}' is neither a bundled skin's name nor a full path");
 
-        return Load(file => AssetLoader.Open(new Uri($"{BundledRoot}{nameOrPath}/{file}")));
+        return Load(file => AssetLoader.Open(new Uri($"{BundledRoot}{nameOrPath}/{file}")), $"{BundledRoot}{nameOrPath}");
     }
 
-    internal static Skin Load(Func<string, Stream> open)
+    internal static Skin Load(Func<string, Stream> open, string? fontFolder = null)
     {
         try
         {
@@ -100,7 +129,7 @@ public sealed partial class Skin : IDisposable
             var definition = JsonSerializer.Deserialize(stream, SkinJsonContext.Default.SkinDefinition)
                              ?? throw new SkinException("skin.json is empty");
 
-            return new Skin(definition, open);
+            return new Skin(definition, open, fontFolder);
         }
         catch (SkinException)
         {
@@ -177,6 +206,35 @@ public sealed partial class Skin : IDisposable
             case SkinElementType.Progress:
                 Require(element.Bind != null && SkinValues.Progress.Contains(element.Bind), $"unknown progress value '{element.Bind}'");
                 LoadImage(element.Image ?? string.Empty, open);
+                break;
+
+            case SkinElementType.Image:
+                LoadImage(element.Image ?? string.Empty, open);
+                break;
+
+            case SkinElementType.Panel:
+                Require(element.View != null && SkinViews.All.Contains(element.View), $"unknown view '{element.View}'");
+                Require(element.FontSize is >= 6 and <= 200, "fontSize must be from 6 to 200");
+                Require(element.RowHeight is >= 12 and <= 200, "rowHeight must be from 12 to 200");
+                Require(Color.TryParse(element.Color, out _), $"'{element.Color}' is not a color");
+                Require(element.Accent == null || Color.TryParse(element.Accent, out _), $"'{element.Accent}' is not a color");
+                Require(element.Insets is not { } insets || insets.Length <= 50 && insets.All(i => i is [_, >= 0]), "insets must be [y, inset] pairs");
+
+                foreach (var (use, file) in element.Images ?? [])
+                {
+                    Require(PanelImages.Contains(use), $"unknown panel image '{use}'");
+                    LoadImage(file, open);
+                }
+
+                if (element.Scroll != null)
+                {
+                    ReadRect(element.Scroll, $"{element.View} scroll track");
+                    Require(element.Images?.ContainsKey("thumb") == true, $"{element.View} has a scroll track but no thumb image");
+                }
+
+                if (element.Shape != null)
+                    ReadShape(element.Shape, $"{element.View} panel");
+
                 break;
         }
     }
@@ -260,4 +318,7 @@ public sealed partial class Skin : IDisposable
 
     [GeneratedRegex(@"\A[\w-]+\z")]
     private static partial Regex FolderName();
+
+    [GeneratedRegex(@"\A[A-Za-z0-9 ]{1,60}\z")]
+    private static partial Regex FontName();
 }

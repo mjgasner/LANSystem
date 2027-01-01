@@ -67,6 +67,11 @@ public sealed class PresenceService : IDisposable
     /// <summary>What the user is playing, or null when they aren't playing or hide it.</summary>
     public UserPresence? Get(Guid userId) => _byUser.TryGetValue(userId, out var presence) ? presence : null;
 
+    /// <summary>Everyone playing anything, by name.</summary>
+    public IReadOnlyList<UserPresence> Everyone => _byUser.Values
+        .OrderBy(p => p.UserName, StringComparer.CurrentCultureIgnoreCase)
+        .ToList();
+
     /// <summary>Everyone playing the game, by name.</summary>
     public IReadOnlyList<UserPresence> ForGame(Guid gameId) => _byUser.Values
         .Where(p => p.GameId == gameId)

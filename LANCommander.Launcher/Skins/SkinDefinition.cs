@@ -21,6 +21,9 @@ public sealed class SkinDefinition
 
     public string Body { get; set; } = string.Empty;
 
+    /// <summary>A font family in the skin's folder. Bundled skins only; others use the launcher's.</summary>
+    public string? Font { get; set; }
+
     /// <summary>The window's shape as SVG path data. Outside it nothing is drawn or clickable.</summary>
     public string Outline { get; set; } = string.Empty;
 
@@ -35,12 +38,30 @@ public sealed class SkinContent
 
     /// <summary>Optional shape for the opening, as SVG path data.</summary>
     public string? Shape { get; set; }
+
+    /// <summary>
+    /// How far the signed-in pages stay from the opening's edges, as [left, top, right, bottom], where a curved shape
+    /// would cut into them. Sign-in, which is mostly a picture, still fills the opening.
+    /// </summary>
+    public double[]? Inset { get; set; }
+
+    /// <summary>Artwork shown behind the pages, for a skin that only opens up while a page is on show.</summary>
+    public SkinFrame? Frame { get; set; }
+}
+
+public sealed class SkinFrame
+{
+    public double[] Rect { get; set; } = [];
+    public string Image { get; set; } = string.Empty;
 }
 
 public sealed class SkinElement
 {
     public SkinElementType Type { get; set; }
     public double[] Rect { get; set; } = [];
+
+    /// <summary>What must all be true for the element to be on show. Always on show, if left out.</summary>
+    public List<SkinCondition> When { get; set; } = [];
 
     // Buttons
     public string? Action { get; set; }
@@ -55,9 +76,28 @@ public sealed class SkinElement
     public string Color { get; set; } = "#FFFFFF";
     public SkinTextAlign Align { get; set; }
     public string? Image { get; set; }
+    public bool Bold { get; set; }
+    public bool Italic { get; set; }
+
+    // Panels
+    public string? View { get; set; }
+    public string? Accent { get; set; }
+    public double RowHeight { get; set; } = 24;
+
+    /// <summary>Where the list's scroll thumb travels.</summary>
+    public double[]? Scroll { get; set; }
+
+    /// <summary>
+    /// How far rows start from the panel's left edge, as [y, inset] pairs from top to bottom, so a list can
+    /// follow a slanted or curved edge.
+    /// </summary>
+    public double[][]? Insets { get; set; }
 }
 
-public enum SkinElementType { Button, Text, Progress }
+public enum SkinElementType { Button, Text, Progress, Panel, Image }
+
+/// <summary>Library is the skin's own view of the library and the chosen game; Page is any of the launcher's pages.</summary>
+public enum SkinCondition { Library, Page, Online, Offline, Downloading }
 
 public enum SkinTextAlign { Left, Center, Right }
 

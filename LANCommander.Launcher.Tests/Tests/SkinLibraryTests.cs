@@ -1,0 +1,236 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Headless;
+using Avalonia.Headless.XUnit;
+using Avalonia.Input;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
+using LANCommander.Launcher.Fixtures;
+using LANCommander.Launcher.Skins;
+using LANCommander.Launcher.ViewModels;
+using LANCommander.Launcher.Views;
+using Xunit;
+
+namespace LANCommander.Launcher.Tests.Tests;
+
+/// <summary>A skin that draws the library itself, used with a real mouse as far as headless has one.</summary>
+public class SkinLibraryTests : IDisposable
+{
+    private readonly FixtureContext _context = FixtureContext.Create();
+
+    private MainWindow _window = null!;
+
+    private ShellViewModel Shell => _context.Shell;
+    private LibraryViewModel Library => _context.Shell.LibraryViewModel;
+    private SkinLayer Layer => _window.GetVisualDescendants().OfType<SkinLayer>().Single();
+    private bool ShowsPage => _window.FindControl<ContentControl>("MainContent")!.IsVisible;
+
+    public void Dispose()
+    {
+        // Pictures still loading when a test ends never finish, and the next fixture would wait for them
+        FixtureHost.Settle(_window);
+        _window.ExitApplication();
+        _context.Dispose();
+    }
+
+    [AvaloniaFact]
+    public void EveryButtonCanBeClicked()
+    {
+        Open();
+
+        foreach (var button in Buttons())
+            Assert.True(Hit(button), $"something covers {ToolTip.GetTip(button)} ({button.Action})");
+
+        // And on a page, where the library's own buttons are gone
+        Click(SkinActions.Settings);
+
+        var shown = Buttons();
+        Assert.DoesNotContain(shown, b => b.Action == SkinActions.Primary);
+
+        foreach (var button in shown)
+            Assert.True(Hit(button), $"something covers {ToolTip.GetTip(button)} ({button.Action}) beside a page");
+    }
+
+    [AvaloniaFact]
+    public void NavigationShowsThePagesInTheFrame()
+    {
+        Open();
+        Assert.False(ShowsPage);
+
+        foreach (var (action, page) in new[]
+                 {
+                     (SkinActions.Depot, typeof(DepotViewModel)),
+                     (SkinActions.Downloads, typeof(DownloadQueueViewModel)),
+                     (SkinActions.Settings, typeof(SettingsViewModel)),
+                 })
+        {
+            Click(action);
+            Assert.IsType(page, Shell.ContentView);
+            Assert.True(ShowsPage);
+            Assert.All(Buttons().Where(b => b.Action == action), b => Assert.True(b.IsSelected));
+
+            Click(SkinActions.Library);
+            Assert.False(ShowsPage);
+        }
+    }
+
+    [AvaloniaFact]
+    public void GamePageOpensAndCloses()
+    {
+        Open();
+
+        Click(SkinActions.GamePage);
+        Assert.True(ShowsPage);
+        Assert.IsType<GameDetailViewModel>(Shell.ContentView);
+
+        Click(SkinActions.Back);
+        Assert.False(ShowsPage);
+    }
+
+    [AvaloniaFact]
+    public void PreviousNextAndRandomMoveTheSelection()
+    {
+        Open();
+
+        var start = Library.Games.IndexOf(Library.SelectedGame!);
+
+        Click(SkinActions.Next);
+        Assert.Equal(start + 1, Library.Games.IndexOf(Library.SelectedGame!));
+
+        Click(SkinActions.Previous);
+        Click(SkinActions.Previous);
+        Assert.Equal(start - 1, Library.Games.IndexOf(Library.SelectedGame!));
+
+        var before = Library.SelectedGame;
+        Click(SkinActions.Random);
+        Assert.NotSame(before, Library.SelectedGame);
+
+        // The buttons for the last game are off until the new one is on show
+        Assert.All(Buttons().Where(b => b.Action is SkinActions.Primary or SkinActions.Play or SkinActions.Verify), b => Assert.False(b.IsEnabled));
+    }
+
+    [AvaloniaFact]
+    public void RandomFromAPageGoesToTheLibrary()
+    {
+        Open();
+
+        Click(SkinActions.Settings);
+        Click(SkinActions.Random);
+
+        Assert.False(ShowsPage);
+        Assert.NotNull(Library.SelectedGame);
+    }
+
+    [AvaloniaFact]
+    public void InstalledOnlyAndSearchNarrowTheList()
+    {
+        Open();
+
+        var all = Library.Games.Count;
+
+        Click(SkinActions.Installed);
+        Assert.True(Library.ShowInstalledOnly);
+        Assert.True(Library.Games.Count < all && Library.Games.All(g => g.IsInstalled));
+
+        Click(SkinActions.Installed);
+        Assert.Equal(all, Library.Games.Count);
+
+        Click(SkinActions.Search);
+        Assert.IsType<TextBox>(_window.FocusManager!.GetFocusedElement());
+
+        _window.KeyTextInput("star");
+        Assert.Equal("star", Library.SearchText);
+
+        _window.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+        Assert.Equal(string.Empty, Library.SearchText);
+    }
+
+    [AvaloniaTheory]
+    [InlineData(SkinActions.Filter)]
+    [InlineData(SkinActions.GameMenu)]
+    public void MenusOpenOnTheirButton(string action)
+    {
+        Open();
+
+        Click(action);
+
+        Assert.NotEmpty(_window.GetVisualDescendants().OfType<MenuItem>()
+            .Concat(OverlayLayer.GetOverlayLayer(_window)!.GetVisualDescendants().OfType<MenuItem>()));
+    }
+
+    [AvaloniaFact]
+    public void ClickingARowChoosesThatGame()
+    {
+        Open();
+
+        var row = Layer.GetVisualDescendants().OfType<ListBoxItem>().First(i => !i.IsSelected);
+        var game = row.DataContext;
+
+        Click(Center(row));
+
+        Assert.Same(game, Library.SelectedGame);
+        Assert.True(row.GetVisualDescendants().OfType<Image>().First().IsEffectivelyVisible, "the chosen row isn't marked");
+    }
+
+    [AvaloniaFact]
+    public void GameButtonsFollowTheGame()
+    {
+        Open();
+
+        bool On(string action) => Buttons().Where(b => b.Action == action).All(b => b.IsEnabled);
+        var bar = Shell.GameDetailViewModel.ActionBar;
+
+        Assert.True(On(SkinActions.Primary) && On(SkinActions.Play) && On(SkinActions.Verify) && On(SkinActions.Folder));
+        Assert.False(On(SkinActions.Stop));
+        Assert.True(Shows("LAUNCH"));
+
+        bar.IsRunning = true;
+        Dispatcher.UIThread.RunJobs();
+
+        Assert.True(On(SkinActions.Stop));
+        Assert.True(Shows("STOP"));
+    }
+
+    [AvaloniaFact]
+    public void OfflineIsShown()
+    {
+        Open();
+        Assert.True(Shows("Online"));
+
+        Shell.SetOfflineMode(true);
+        Dispatcher.UIThread.RunJobs();
+
+        Assert.True(Shows("Offline"));
+    }
+
+    private bool Shows(string text) => Layer.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == text && t.IsEffectivelyVisible);
+
+    private void Open()
+    {
+        _window = (MainWindow)FixtureHost.Show(FixtureCatalog.Get("Skin.Orbital"), _context);
+        AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+    }
+
+    private List<SkinButton> Buttons() => Layer.GetVisualDescendants().OfType<SkinButton>().Where(b => b.IsEffectivelyVisible).ToList();
+
+    private Point Center(Visual visual) => visual.TranslatePoint(new Point(visual.Bounds.Width / 2, visual.Bounds.Height / 2), _window)!.Value;
+
+    /// <summary>Hit testing skips controls that are off, so look at what is under the point whether on or off.</summary>
+    private bool Hit(SkinButton button) =>
+        _window.InputHitTest(Center(button), enabledElementsOnly: false) is Visual hit && (hit == button || button.IsVisualAncestorOf(hit));
+
+    private void Click(string action) => Click(Center(Buttons().First(b => b.Action == action)));
+
+    private void Click(Point point)
+    {
+        _window.MouseDown(point, MouseButton.Left);
+        _window.MouseUp(point, MouseButton.Left);
+        Dispatcher.UIThread.RunJobs();
+        _window.UpdateLayout();
+        AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+    }
+}

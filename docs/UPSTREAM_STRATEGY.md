@@ -35,5 +35,5 @@
 ## Licences
 
 - Keep upstream's MIT `LICENSE` and copyright, and `THIRD-PARTY-NOTICES.md`. Add new dependencies to the notices.
-- Skin artwork must be original or carry a licence that allows sharing. Reactor's is original and drawn by `Scripts/skins/reactor.mjs`.
+- Skin artwork must be original or carry a licence that allows sharing. Reactor's is original and drawn by `Scripts/skins/reactor.mjs`. Orbital's was made for this project; game logos and covers in the source picture were removed. Its font is Open Sans, narrowed and renamed, under the licence in its folder.
 - No game files, saves, keys or Windows components in the repository. It is public.
