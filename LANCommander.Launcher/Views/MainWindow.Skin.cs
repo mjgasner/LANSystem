@@ -90,6 +90,8 @@ public partial class MainWindow
         else
             ApplySkin(LoadSkin(id));
 
+        KeepOnScreen();
+
         // From now on the choice counts, not how the launcher was started
         Environment.SetEnvironmentVariable(SkinVariable, null);
         App.Services?.GetService<SettingsProvider<Settings.Settings>>()?.Update(s => s.Window.Skin = id);
@@ -135,8 +137,14 @@ public partial class MainWindow
 
         ShowSkin();
 
-        // A smaller screen can leave the window partly outside it
-        if (IsSkinned && (Screens.ScreenFromWindow(this) ?? Screens.Primary)?.WorkingArea is { } area)
+        if (IsSkinned)
+            KeepOnScreen();
+    });
+
+    /// <summary>Moves the window back inside the screen, after it grew or the screen shrank.</summary>
+    private void KeepOnScreen()
+    {
+        if (WindowState == WindowState.Normal && (Screens.ScreenFromWindow(this) ?? Screens.Primary)?.WorkingArea is { } area)
         {
             var size = PixelSize.FromSize(new Size(Width, Height), RenderScaling);
 
@@ -144,7 +152,7 @@ public partial class MainWindow
                 Math.Clamp(Position.X, area.X, Math.Max(area.X, area.Right - size.Width)),
                 Math.Clamp(Position.Y, area.Y, Math.Max(area.Y, area.Bottom - size.Height)));
         }
-    });
+    }
 
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {

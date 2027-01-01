@@ -6,6 +6,7 @@ using System.Linq;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using System.Threading.Tasks;
 using Avalonia.Platform;
 using LANCommander.SDK;
 
@@ -66,8 +67,9 @@ public static partial class SkinLibrary
     /// Adds the skin in a .zip file, with its skin.json at the top or in one folder. Only artwork and skin.json are
     /// unpacked, and only if the skin can be used.
     /// </summary>
+    /// <remarks>Call on the UI thread: Avalonia's shapes, which loading a skin reads, only work there.</remarks>
     /// <exception cref="SkinException">The file holds no usable skin.</exception>
-    public static SkinChoice Add(string zipPath)
+    public static async Task<SkinChoice> AddAsync(string zipPath)
     {
         var temporary = Path.Combine(Folder, $".adding-{Guid.NewGuid():N}");
 
@@ -77,7 +79,7 @@ public static partial class SkinLibrary
 
             try
             {
-                Unpack(zipPath, temporary);
+                await Task.Run(() => Unpack(zipPath, temporary));
             }
             catch (InvalidDataException ex)
             {

@@ -35,6 +35,8 @@ Do these in order. Look at the pictures after each step.
    LANCommander.Launcher.exe --check-skin <skin folder> [folder for the results]
    ```
 
+   In PowerShell, put ` | Out-Host` behind it to see the report there too; without it the command returns at once and the report is only in `check.txt`.
+
    It writes `check.txt`, `preview.png` (the library), `preview-page.png` (with a page open) and `preview-map.png` (where everything is). **Look at all three pictures.** The report finds what can be measured; only looking finds a list running over a panel's edge.
 8. **Fix and check again** until it says OK and the pictures look right. Then zip the folder.
 
@@ -53,7 +55,7 @@ No launcher at hand? Check `skin.json` against `skin.schema.json`, go through se
 | S7 | `fontSize` at least 12, lists and body text 14 to 16. A text's rect at least 1.3 times as high as its `fontSize` | Readable, and not cut off |
 | S8 | Contrast of 4.5 between text and what is behind it, or 3 from `fontSize` 20 | Readable on a bad projector at 3 in the morning |
 | S9 | At most 60 moving images, rounds of 2 seconds or more, and a `skin.animations` button if anything moves | Old PCs, and people who get sick from movement |
-| S10 | Controls and text don't cover one another, and whatever lies where pages open has `"when": ["library"]` | Otherwise one can't be clicked, or text shows through the page |
+| S10 | Controls and text don't cover one another, and whatever lies or moves where pages and their frame open has `"when": ["library"]` | Otherwise one can't be clicked, or text shows through the page |
 | S11 | At most 90 MB of artwork in memory (width x height x 4 bytes, all pictures together), no unused files | Old PCs. Crop pictures to what they show; use .jpg for the body |
 | S12 | `name` and `author` filled in | So people know whose work it is |
 

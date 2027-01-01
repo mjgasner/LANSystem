@@ -126,7 +126,9 @@ rim = (m * (1 - blur(m, 2)) * 2.2).clip(0, 1)
 save(np.dstack([bubble + 1 * np.array([190, 255, 245.]), (rim * 220 + m * 26).clip(0, 255)]), os.path.join(here, 'bubble.png'))
 for i, (x, y, top, size, seconds) in enumerate(((1060, 300, 90, 14, 7), (1120, 306, 84, 10, 5.5), (1092, 312, 76, 8, 6.3), (330, 770, 700, 12, 4.5), (1500, 720, 610, 12, 6))):
     elements.append({'type': 'image', 'image': 'bubble.png', 'rect': [x - size / 2, y - size / 2, size, size],
-                     'animate': [{'kind': 'path', 'seconds': seconds, 'pause': 1.5 + i * .6, 'delay': i * 1.3, 'path': f'M {x} {y} C {x + 16} {y - (y - top) * .3:.0f} {x - 16} {y - (y - top) * .7:.0f} {x + 6} {top}'}]})
+                     'animate': [{'kind': 'path', 'seconds': seconds, 'pause': 1.5 + i * .6, 'delay': i * 1.3, 'path': f'M {x} {y} C {x + 16} {y - (y - top) * .3:.0f} {x - 16} {y - (y - top) * .7:.0f} {x + 6} {top}'}],
+                     # These rise where a page's frame opens
+                     **({'when': L} if 274 < x < 1186 else {})})
 
 # ── What is live ────────────────────────────────────────────────────────────
 bar = canvas(470, 18)

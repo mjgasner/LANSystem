@@ -167,6 +167,16 @@ public static class SkinCheck
                     Advice("S10", $"{Name(i)} lies over the opening for the launcher's pages. Add \"when\": [\"library\"] or move it.");
         }
 
+        if (definition.Content.Frame is { Rect: [var x, var y, var width, _] } shown)
+        {
+            var image = skin.Image(shown.Image);
+            var metal = ReadPixels(image, image.PixelSize.Width / width);
+
+            for (var i = 0; i < elements.Count; i++)
+                if (elements[i] is { Animate.Count: > 0 } element && !element.When.Contains(SkinCondition.Library) && MovesOver(p => metal.IsSolid(p - new Point(x, y)), element))
+                    Advice("S10", $"{Name(i)} moves over the frame for the launcher's pages. Add \"when\": [\"library\"] or move it.");
+        }
+
         Overlaps(elements, (i, j) => Advice("S10", $"{Name(i)} and {Name(j)} lie over each other, so one can't be clicked or read."));
 
         var bytes = elements.SelectMany(Images).Append(definition.Body).Append(definition.Content.Frame?.Image).OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase)
@@ -236,6 +246,19 @@ public static class SkinCheck
     private static Rect RectOf(SkinElement element) => new(element.Rect[0], element.Rect[1], element.Rect[2], element.Rect[3]);
 
     /// <summary>How much of the element the window's outline leaves.</summary>
+    private static bool MovesOver(Func<Point, bool> isFrame, SkinElement element)
+    {
+        if (isFrame(new Rect(element.Rect[0], element.Rect[1], element.Rect[2], element.Rect[3]).Center))
+            return true;
+
+        foreach (var route in element.Animate.Where(a => a.Kind == SkinAnimationKind.Path).Select(a => Geometry.Parse(a.Path!)))
+            for (var step = 0; step <= 50; step++)
+                if (route.TryGetPointAtDistance(route.ContourLength * step / 50, out var point) && isFrame(point))
+                    return true;
+
+        return false;
+    }
+
     private static double Inside(Geometry outline, SkinElement element)
     {
         var shape = ShapeOf(element);
@@ -248,6 +271,13 @@ public static class SkinCheck
 
     private sealed class Pixels(byte[] data, int width, int height, double scale)
     {
+        public bool IsSolid(Point point)
+        {
+            var (x, y) = ((int)Math.Floor(point.X * scale), (int)Math.Floor(point.Y * scale));
+
+            return x >= 0 && y >= 0 && x < width && y < height && data[(y * width + x) * 4 + 3] > 128;
+        }
+
         /// <summary>Contrast as WCAG counts it, against the average of what is behind.</summary>
         public double Contrast(Rect rect, Color color)
         {
@@ -279,6 +309,11 @@ public static class SkinCheck
 
         using var picture = Render(skin, scale, context => DrawArtwork(skin, context, page: false));
 
+        return ReadPixels(picture, scale);
+    }
+
+    private static Pixels ReadPixels(Bitmap picture, double scale)
+    {
         var size = picture.PixelSize;
         var data = new byte[size.Width * size.Height * 4];
 

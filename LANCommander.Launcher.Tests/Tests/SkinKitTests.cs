@@ -4,6 +4,8 @@ using System.IO.Compression;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Text.RegularExpressions;
+using System.Threading.Tasks;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
 using Avalonia.VisualTree;
@@ -100,12 +102,15 @@ public sealed class SkinKitTests : IDisposable
         Expect("\"fontSize\": 14", "\"fontSize\": 9", "[S7]");
         Expect("\"color\": \"#E9FFF8\"", "\"color\": \"#102030\"", "[S8]");
 
+        // The same picture, moving over the middle
+        Expect("\"M 1500 720 C", "\"M 700 400 L 1500 720 C", "(image bubble.png) moves over the frame");
+
         File.Copy(Path.Combine(folder, "bar.png"), Path.Combine(folder, "left-over.png"));
         Assert.Contains("left-over.png", SkinCheck.Run(folder).Describe());
     }
 
     [AvaloniaFact]
-    public void ExportedKitIsCompleteAndItsSkinCanBeAdded()
+    public async Task ExportedKitIsCompleteAndItsSkinCanBeAdded()
     {
         var exported = Path.Combine(_scratch, "kit.zip");
 
@@ -123,7 +128,7 @@ public sealed class SkinKitTests : IDisposable
         var zip = Path.Combine(_scratch, "tidepool.zip");
         ZipFile.CreateFromDirectory(Path.Combine(kit, "starter"), zip, CompressionLevel.Fastest, includeBaseDirectory: true);
 
-        var (first, second) = (SkinLibrary.Add(zip), SkinLibrary.Add(zip));
+        var (first, second) = (await SkinLibrary.AddAsync(zip), await SkinLibrary.AddAsync(zip));
 
         Assert.Equal(("own:Tidepool", "own:Tidepool-2"), (first.Id, second.Id));
         Assert.Equal(["Orbital", "Reactor", first.Id, second.Id], SkinLibrary.List().Select(c => c.Id));
@@ -133,7 +138,7 @@ public sealed class SkinKitTests : IDisposable
     }
 
     [AvaloniaFact]
-    public void UnusableFilesAreNotAdded()
+    public async Task UnusableFilesAreNotAdded()
     {
         string Zip(Action<ZipArchive> fill)
         {
@@ -156,13 +161,13 @@ public sealed class SkinKitTests : IDisposable
         var notZip = Path.Combine(_scratch, "not.zip");
         File.WriteAllText(notZip, "hello");
 
-        Assert.Throws<SkinException>(() => SkinLibrary.Add(notZip));
-        Assert.Throws<SkinException>(() => SkinLibrary.Add(Zip(z => AddAll(z, f => f != "skin.json"))));
-        Assert.Throws<SkinException>(() => SkinLibrary.Add(Zip(z => AddAll(z, f => f != "body.jpg"))));
+        await Assert.ThrowsAsync<SkinException>(() => SkinLibrary.AddAsync(notZip));
+        await Assert.ThrowsAsync<SkinException>(() => SkinLibrary.AddAsync(Zip(z => AddAll(z, f => f != "skin.json"))));
+        await Assert.ThrowsAsync<SkinException>(() => SkinLibrary.AddAsync(Zip(z => AddAll(z, f => f != "body.jpg"))));
         Assert.Empty(Directory.GetDirectories(SkinLibrary.Folder));
 
         // An entry that points outside the folder is left out
-        SkinLibrary.Add(Zip(z =>
+        await SkinLibrary.AddAsync(Zip(z =>
         {
             AddAll(z, f => !f.EndsWith(".py"));
             z.CreateEntryFromFile(Path.Combine(starter, "bar.png"), "../escaped.png");
@@ -194,8 +199,12 @@ public sealed class SkinKitTests : IDisposable
 
         void Choose(string id) => choices.SelectedItem = choices.Items.OfType<SkinChoice>().Single(c => c.Id == id);
 
+        window.Position = new PixelPoint(5000, 5000);
         Choose("Orbital");
         Assert.True(window.IsSkinned);
+
+        var screen = window.Screens.Primary!.WorkingArea;
+        Assert.True(screen.Contains(new PixelRect(window.Position, PixelSize.FromSize(new Size(window.Width, window.Height), window.RenderScaling))), $"{window.Position} on {screen}");
         Assert.Equal("Orbital", settings.CurrentValue.Window.Skin);
 
         Choose("own:Broken");

@@ -31,6 +31,6 @@ The checker is the launcher itself, so what it says is what will happen:
 LANCommander.Launcher.exe --check-skin C:\path\to\my-skin
 ```
 
-It opens no window and needs no server. It writes `check.txt` and pictures of the skin into `my-skin-check` beside the folder.
+In PowerShell, put ` | Out-Host` behind it to see the report there too. It opens no window and needs no server. It writes `check.txt` and pictures of the skin into `my-skin-check` beside the folder.
 
 A skin can't run code, go online or reach files outside its folder, so it is safe to try one from a friend.

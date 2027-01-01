@@ -105,7 +105,7 @@ public partial class SkinPicker : UserControl
         if (files.FirstOrDefault()?.TryGetLocalPath() is not { } path)
             return;
 
-        var choice = await Task.Run(() => SkinLibrary.Add(path));
+        var choice = await SkinLibrary.AddAsync(path);
 
         Fill();
         Choose(choice);
