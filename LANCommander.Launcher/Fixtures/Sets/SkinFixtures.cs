@@ -9,6 +9,8 @@ using LANCommander.Launcher.Skins;
 using LANCommander.Launcher.ViewModels;
 using LANCommander.Launcher.Views;
 using LANCommander.SDK.Models;
+using LANCommander.SDK.Providers;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace LANCommander.Launcher.Fixtures.Sets;
 
@@ -97,7 +99,33 @@ public static class SkinFixtures
         context.Shell.Profile.Alias = "Player One";
 
         DownloadFixtures.SeedQueue(context.Shell.DownloadQueue, expanded: false);
+        // Only in memory, as a fixture's settings are
+        App.Services!.GetRequiredService<SettingsProvider<Settings.Settings>>().CurrentValue.Favorites =
+            [FixtureGames.UnrealTournament2004.Id, FixtureGames.StarCraft.Id, FixtureGames.Worms.Id, FixtureGames.Halo.Id];
+
+        context.Shell.Chat.SeedRoomFixture(Conversation, people: 12);
     }
+
+    private static ChatThread Conversation => new()
+    {
+        Id = FixtureGames.IdFor("chat room"),
+        MessageGroups = new(new (string Name, int Minute, string[] Messages)[]
+        {
+            ("Alex", 2, ["Who is up for UT2004?"]), ("Jordan", 3, ["Me, 5 minutes."]), ("Sam", 4, ["Installing it now, 62%.", "Which mods do I need?"]),
+            ("Player One", 6, ["None. The server is up, we start with Onslaught and go on to capture the flag once everybody is in."]),
+            ("Casey", 9, ["Save me a slot!"]), ("Alex", 11, ["Pizza is here"]),
+        }
+        .Select(g => new ChatMessageGroup
+        {
+            UserId = FixtureGames.IdFor("user " + g.Name),
+            UserName = g.Name,
+            Messages = new(g.Messages.Select(m => new ChatMessage
+            {
+                Id = FixtureGames.IdFor("message " + m), UserId = FixtureGames.IdFor("user " + g.Name), UserName = g.Name, Content = m,
+                SentOn = new DateTimeOffset(FixtureContext.Now.Date.AddHours(19).AddMinutes(g.Minute)),
+            })),
+        })),
+    };
 
     private static ViewFixture Orbital(string name, string description, Func<FixtureContext, MainWindow> create, Size? screen = null) =>
         new(name, description, context =>
@@ -110,7 +138,7 @@ public static class SkinFixtures
             return window;
         })
         {
-            Width = screen is { } small ? small.Height * 1448 / 1086 : 1448,
+            Width = screen is { } small ? small.Height * 1931 / 1086 : 1931,
             Height = screen?.Height ?? 1086,
             Prepare = (_, window) => window.GetVisualDescendants().OfType<SkinLayer>().Single().State.SeedFixture(History, Playing, FixtureContext.Now),
         };

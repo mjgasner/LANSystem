@@ -38,14 +38,28 @@ internal sealed class FakeChatClient : IChatClient
         return id;
     }
 
-    public event Action<ChatThread>? ThreadAdded { add { } remove { } }
+    public event Action<ChatThread>? ThreadAdded;
+
+    /// <summary>Someone else started a thread with this user</summary>
+    public void Announce(ChatThread thread)
+    {
+        Threads[thread.Id] = thread;
+        ThreadAdded?.Invoke(thread);
+    }
+
+    /// <summary>Who is in a thread; nobody, unless the test says</summary>
+    public Dictionary<Guid, List<User>> Participants { get; } = new();
+
+    public List<(Guid ThreadId, string Message)> Sent { get; } = [];
+
+    public List<string> StartedWith { get; } = [];
 
     public Task<IEnumerable<ChatThread>> LoadThreadsAsync()
     {
         Threads.Clear();
 
         for (var i = 0; i < _ids.Count; i++)
-            Threads[_ids[i]] = new ChatThread { Id = _ids[i], Name = $"Thread {i}", LastActivityOn = DateTimeOffset.UtcNow.AddMinutes(-i) };
+            Threads[_ids[i]] = new ChatThread { Id = _ids[i], Name = Participants.ContainsKey(_ids[i]) ? string.Empty : $"Thread {i}", LastActivityOn = DateTimeOffset.UtcNow.AddMinutes(-i), Participants = Participants.GetValueOrDefault(_ids[i], []) };
 
         return Task.FromResult<IEnumerable<ChatThread>>(Threads.Values.ToList());
     }
@@ -66,13 +80,24 @@ internal sealed class FakeChatClient : IChatClient
     public Task UpdatedReadStatus(Guid threadId) => Task.CompletedTask;
     public Task SendTypingAsync(Guid threadId, bool isTyping) => Task.CompletedTask;
     public Task<ChatThread> GetThreadAsync(Guid threadId) => Task.FromResult(Threads[threadId]);
-    public Task<Guid> StartThreadAsync(IEnumerable<string> userIdentifiers) => StartThread();
+    public Task<Guid> StartThreadAsync(IEnumerable<string> userIdentifiers)
+    {
+        StartedWith.AddRange(userIdentifiers);
+
+        return StartThread();
+    }
+
     public Task HideThreadAsync(Guid threadId) => Task.CompletedTask;
     public Task<IEnumerable<User>> GetUsersAsync() => Users();
     public Task ReceiveMessagesAsync(Guid threadId, IEnumerable<ChatMessage> messages) => Task.CompletedTask;
     public Task StartTypingAsync(Guid threadId, string userId) => Task.CompletedTask;
     public Task StopTypingAsync(Guid threadId, string userId) => Task.CompletedTask;
-    public Task SendMessageAsync(Guid threadId, string message) => Task.CompletedTask;
+    public Task SendMessageAsync(Guid threadId, string message)
+    {
+        Sent.Add((threadId, message));
+
+        return Task.CompletedTask;
+    }
 
     /// <summary>What the chat window resolves: this client, and a signed-out user (no token, so nobody)</summary>
     public ServiceProvider BuildServices()

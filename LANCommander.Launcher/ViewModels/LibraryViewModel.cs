@@ -22,7 +22,7 @@ public partial class LibraryViewModel : GamesCollectionViewModel
 {
     private readonly IServiceProvider _serviceProvider;
     private readonly ILogger<LibraryViewModel> _logger;
-    private readonly FavoriteGames _favorites;
+    private readonly FavoriteGames? _favorites;
 
     public override string ViewTitle => "My Library";
     public override bool ShowInLibraryFilter => false;
@@ -44,7 +44,7 @@ public partial class LibraryViewModel : GamesCollectionViewModel
     {
         _serviceProvider = serviceProvider;
         _logger = serviceProvider.GetRequiredService<ILogger<LibraryViewModel>>();
-        _favorites = serviceProvider.GetRequiredService<FavoriteGames>();
+        _favorites = serviceProvider.GetService<FavoriteGames>();
         WeakReferenceMessenger.Default.Register<LibraryViewModel, FavoriteGames.Changed>(this, static (library, _) => library.OnFavoritesChanged());
 
         // Default to List view for library
@@ -59,7 +59,7 @@ public partial class LibraryViewModel : GamesCollectionViewModel
         .OrderByTitle(g => string.IsNullOrWhiteSpace(g.SortTitle) ? g.Title : g.SortTitle, SortDirection.Ascending)
         .ToList();
 
-    protected override bool IsFavorite(Guid gameId) => _favorites.Contains(gameId);
+    protected override bool IsFavorite(Guid gameId) => _favorites?.Contains(gameId) == true;
 
     private void OnFavoritesChanged()
     {

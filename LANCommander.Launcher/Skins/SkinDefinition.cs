@@ -69,6 +69,9 @@ public sealed class SkinElement
     /// <summary>What must all be true for the element to be on show. Always on show, if left out.</summary>
     public List<SkinCondition> When { get; set; } = [];
 
+    /// <summary>Movement, for images only. Several add up.</summary>
+    public List<SkinAnimation> Animate { get; set; } = [];
+
     // Buttons
     public string? Action { get; set; }
     public string? Label { get; set; }
@@ -100,10 +103,37 @@ public sealed class SkinElement
     public double[][]? Insets { get; set; }
 }
 
+public sealed class SkinAnimation
+{
+    public SkinAnimationKind Kind { get; set; }
+
+    /// <summary>How long one round takes.</summary>
+    public double Seconds { get; set; } = 4;
+
+    /// <summary>How long it waits between rounds, not showing if it's a pulse or on a path.</summary>
+    public double Pause { get; set; }
+
+    /// <summary>How far into its rounds it starts, so that several don't move as one.</summary>
+    public double Delay { get; set; }
+
+    /// <summary>How far a floating image goes to each side of its place, as [x, y].</summary>
+    public double[]? Move { get; set; }
+
+    /// <summary>The way an image on a path goes, as SVG path data.</summary>
+    public string? Path { get; set; }
+}
+
+/// <summary>
+/// Pulse fades an image in and out, and Path sends one along a line: both are out of sight while animations are off.
+/// Float drifts and Spin turns an image that is otherwise in its place.
+/// </summary>
+public enum SkinAnimationKind { Pulse, Float, Spin, Path }
+
 public enum SkinElementType { Button, Text, Progress, Panel, Image }
 
-/// <summary>Library is the skin's own view of the library and the chosen game; Page is any of the launcher's pages.</summary>
-public enum SkinCondition { Library, Page, Online, Offline, Downloading }
+/// <summary>Library is the skin's own view of the library and the chosen game; Page is any of the launcher's pages.
+/// Playable means that the launch button would do something.</summary>
+public enum SkinCondition { Library, Page, Online, Offline, Downloading, Playable }
 
 public enum SkinTextAlign { Left, Center, Right }
 

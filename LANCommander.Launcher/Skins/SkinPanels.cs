@@ -28,8 +28,11 @@ internal static class SkinPanels
     private static readonly IBrush TrackBrush = new SolidColorBrush(Colors.White, 0.07);
 
     /// <param name="updates">Run whenever the launcher's state may have changed.</param>
-    public static Control Create(Skin skin, SkinElement element, SkinState state, List<Action> updates) => element.View switch
+    public static Control Create(Skin skin, SkinElement element, SkinState state, List<Action> updates, SkinAnimator animator) => element.View switch
     {
+        SkinViews.DownloadRing => CreateRing(skin, element, state, updates, animator),
+        SkinViews.Chat => CreateChat(skin, element, state, updates),
+        SkinViews.DownloadGraph => CreateGraph(element, state, updates, animator),
         SkinViews.LibraryList => CreateLibrary(skin, element, state, updates),
         SkinViews.LibrarySearch => CreateSearch(skin, element, state, updates),
         SkinViews.GameCover => CreateCover(skin, element, state, updates),
@@ -303,19 +306,46 @@ internal static class SkinPanels
 
     private static Control CreateSearch(Skin skin, SkinElement element, SkinState state, List<Action> updates)
     {
-        var hint = Text(skin, element, "Search games...");
-        hint.IsHitTestVisible = false;
-        hint.Opacity = 0.75;
+        var box = CreateInput(skin, element, "Search games...", 100, out var hint);
+
+        AutomationProperties.SetName(box, "Search games");
+
+        box.Bind(TextBox.TextProperty, new Binding(nameof(LibraryViewModel.SearchText), BindingMode.TwoWay));
+
+        box.KeyDown += (_, e) =>
+        {
+            if (e.Key != Key.Escape || string.IsNullOrEmpty(box.Text))
+                return;
+
+            box.Text = string.Empty;
+            e.Handled = true;
+        };
+
+        updates.Add(() =>
+        {
+            if (!ReferenceEquals(box.DataContext, state.Library))
+                box.DataContext = state.Library;
+        });
+
+        return new Panel { Children = { box, hint } };
+    }
+
+    /// <param name="hint">Goes over the box, and shows while it's empty.</param>
+    internal static TextBox CreateInput(Skin skin, SkinElement element, string prompt, int maxLength, out TextBlock hint)
+    {
+        var shown = Text(skin, element, prompt);
+        shown.IsHitTestVisible = false;
+        shown.Opacity = 0.75;
 
         var box = new TextBox
         {
             FontSize = element.FontSize,
-            FontFamily = hint.FontFamily,
+            FontFamily = shown.FontFamily,
             Foreground = Brush(element.Color),
             CaretBrush = Brush(element.Accent ?? element.Color),
             Background = Brushes.Transparent,
             VerticalContentAlignment = VerticalAlignment.Center,
-            MaxLength = 100,
+            MaxLength = maxLength,
             // Its own template: the theme's draws a box, and the artwork already has one
             Template = new FuncControlTemplate<TextBox>((owner, scope) =>
             {
@@ -346,31 +376,46 @@ internal static class SkinPanels
             }),
         };
 
-        AutomationProperties.SetName(box, "Search games");
-
-        box.Bind(TextBox.TextProperty, new Binding(nameof(LibraryViewModel.SearchText), BindingMode.TwoWay));
         box.PropertyChanged += (_, e) =>
         {
             if (e.Property == TextBox.TextProperty)
-                hint.IsVisible = string.IsNullOrEmpty(box.Text);
+                shown.IsVisible = string.IsNullOrEmpty(box.Text);
         };
 
-        box.KeyDown += (_, e) =>
-        {
-            if (e.Key != Key.Escape || string.IsNullOrEmpty(box.Text))
-                return;
+        hint = shown;
 
-            box.Text = string.Empty;
-            e.Handled = true;
-        };
+        return box;
+    }
 
-        updates.Add(() =>
-        {
-            if (!ReferenceEquals(box.DataContext, state.Library))
-                box.DataContext = state.Library;
-        });
+    private static Control CreateChat(Skin skin, SkinElement element, SkinState state, List<Action> updates)
+    {
+        var chat = new SkinChat(skin, element, state);
 
-        return new Panel { Children = { box, hint } };
+        updates.Add(chat.Update);
+
+        return chat;
+    }
+
+    // ── Downloads ────────────────────────────────────────────────────────────
+
+    private static Control CreateRing(Skin skin, SkinElement element, SkinState state, List<Action> updates, SkinAnimator animator)
+    {
+        var ring = new SkinRing(skin, element);
+
+        updates.Add(() => ring.Set(state.DownloadProgress));
+        animator.Add(ring.Show);
+
+        return ring;
+    }
+
+    private static Control CreateGraph(SkinElement element, SkinState state, List<Action> updates, SkinAnimator animator)
+    {
+        var graph = new SkinSpeedGraph(element);
+
+        updates.Add(() => graph.Set(state.DownloadSpeeds));
+        animator.Add(graph.Show);
+
+        return graph;
     }
 
     // ── Cover ────────────────────────────────────────────────────────────────

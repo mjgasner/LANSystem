@@ -6,6 +6,7 @@ using Avalonia.Controls;
 using Avalonia.Media;
 using Avalonia.VisualTree;
 using LANCommander.Launcher.Controls;
+using LANCommander.Launcher.ViewModels;
 using LANCommander.Launcher.ViewModels.Components;
 
 namespace LANCommander.Launcher.Skins;
@@ -17,6 +18,11 @@ internal sealed class SkinLayer : Canvas, IDisposable
 
     internal SkinState State => _state;
     private readonly List<Action> _updates = [];
+    private readonly SkinAnimator _animator = new();
+
+    private Window? _window;
+
+    internal SkinAnimator Animator => _animator;
 
     /// <summary>Raised for the actions only the window can carry out.</summary>
     public event Action<SkinButton>? WindowActionRequested;
@@ -36,7 +42,7 @@ internal sealed class SkinLayer : Canvas, IDisposable
                 SkinElementType.Text => CreateText(skin, element),
                 SkinElementType.Progress => CreateProgress(skin, element),
                 SkinElementType.Image => new Image { Source = skin.Image(element.Image!), Stretch = Stretch.Fill, IsHitTestVisible = false },
-                _ => SkinPanels.Create(skin, element, state, _updates),
+                _ => SkinPanels.Create(skin, element, state, _updates, _animator),
             };
 
             SetLeft(control, element.Rect[0]);
@@ -47,6 +53,8 @@ internal sealed class SkinLayer : Canvas, IDisposable
             if (element.When.Count > 0)
                 _updates.Add(() => control.IsVisible = element.When.All(_state.Is));
 
+            _animator.Add(control, element);
+
             Children.Add(control);
         }
 
@@ -54,12 +62,50 @@ internal sealed class SkinLayer : Canvas, IDisposable
         Update();
     }
 
-    public void Dispose() => _state.Changed -= Update;
+    public void Dispose()
+    {
+        _state.Changed -= Update;
+        _animator.Dispose();
+    }
+
+    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnAttachedToVisualTree(e);
+
+        _window = e.Root as Window;
+
+        if (_window != null)
+            _window.PropertyChanged += OnWindowChanged;
+
+        Animate();
+    }
+
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnDetachedFromVisualTree(e);
+
+        if (_window != null)
+            _window.PropertyChanged -= OnWindowChanged;
+
+        _window = null;
+        Animate();
+    }
+
+    private void OnWindowChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
+    {
+        if (e.Property == Window.WindowStateProperty || e.Property == IsVisibleProperty)
+            Animate();
+    }
+
+    /// <summary>Only while there is someone to see it.</summary>
+    private void Animate() => _animator.Run(_state.IsAnimated && _window is { IsVisible: true, WindowState: not WindowState.Minimized });
 
     private void Update()
     {
         foreach (var update in _updates)
             update();
+
+        Animate();
     }
 
     private Control CreateButton(Skin skin, SkinElement element)
@@ -79,9 +125,14 @@ internal sealed class SkinLayer : Canvas, IDisposable
                     SkinPanels.CreateFilterMenu(library).ShowAt(button);
                     break;
 
+                case SkinActions.LiveChat:
+                    _state.ShowLibrary();
+                    this.GetVisualDescendants().OfType<SkinChat>().FirstOrDefault()?.FocusInput();
+                    break;
+
                 case SkinActions.Search:
                     _state.ShowLibrary();
-                    this.GetVisualDescendants().OfType<TextBox>().FirstOrDefault()?.Focus();
+                    this.GetVisualDescendants().OfType<TextBox>().FirstOrDefault(t => t.DataContext is LibraryViewModel)?.Focus();
                     break;
 
                 default:

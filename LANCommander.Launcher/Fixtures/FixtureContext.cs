@@ -202,6 +202,8 @@ public sealed class FixtureContext : IDisposable
     private static void ConfigureSettings(Settings.Settings settings)
     {
         settings.Authentication.ServerAddress = new Uri(ServerAddress);
+        // Pictures of something that moves would differ each time
+        settings.Window.SkinAnimations = false;
         settings.Games.InstallDirectories = [@"C:\Games", @"D:\Games"];
     }
 }

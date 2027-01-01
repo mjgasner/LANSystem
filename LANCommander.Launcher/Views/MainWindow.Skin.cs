@@ -328,6 +328,14 @@ public partial class MainWindow
         });
     }
 
+    protected override void OnClosed(EventArgs e)
+    {
+        base.OnClosed(e);
+
+        // It listens to services that outlive the window
+        HideSkin();
+    }
+
     private void HideSkin()
     {
         for (var i = _undoSkin.Count - 1; i >= 0; i--)

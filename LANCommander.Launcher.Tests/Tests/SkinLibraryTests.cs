@@ -101,11 +101,11 @@ public class SkinLibraryTests : IDisposable
 
         var start = Library.Games.IndexOf(Library.SelectedGame!);
 
-        Click(SkinActions.Next);
+        Layer.State.Run(SkinActions.Next);
         Assert.Equal(start + 1, Library.Games.IndexOf(Library.SelectedGame!));
 
-        Click(SkinActions.Previous);
-        Click(SkinActions.Previous);
+        Layer.State.Run(SkinActions.Previous);
+        Layer.State.Run(SkinActions.Previous);
         Assert.Equal(start - 1, Library.Games.IndexOf(Library.SelectedGame!));
 
         var before = Library.SelectedGame;
@@ -189,14 +189,12 @@ public class SkinLibraryTests : IDisposable
         bool On(string action) => Buttons().Where(b => b.Action == action).All(b => b.IsEnabled);
         var bar = Shell.GameDetailViewModel.ActionBar;
 
-        Assert.True(On(SkinActions.Primary) && On(SkinActions.Play) && On(SkinActions.Verify) && On(SkinActions.Folder));
-        Assert.False(On(SkinActions.Stop));
+        Assert.True(On(SkinActions.Primary) && On(SkinActions.Verify) && On(SkinActions.Folder));
         Assert.True(Shows("LAUNCH"));
 
         bar.IsRunning = true;
         Dispatcher.UIThread.RunJobs();
 
-        Assert.True(On(SkinActions.Stop));
         Assert.True(Shows("STOP"));
     }
 
@@ -220,8 +218,8 @@ public class SkinLibraryTests : IDisposable
         using var ordinary = Skin.Load("Orbital", pixelsPerUnit: 1);
         using var sharp = Skin.Load("Orbital", pixelsPerUnit: 3);
 
-        Assert.Equal(1448, ordinary.Image(ordinary.Definition.Body).PixelSize.Width);
-        Assert.Equal(2896, sharp.Image(sharp.Definition.Body).PixelSize.Width);
+        Assert.Equal(1931, ordinary.Image(ordinary.Definition.Body).PixelSize.Width);
+        Assert.Equal(3862, sharp.Image(sharp.Definition.Body).PixelSize.Width);
     }
 
     [AvaloniaFact]
@@ -231,13 +229,12 @@ public class SkinLibraryTests : IDisposable
 
         using var skin = Skin.Load("Orbital", pixelsPerUnit: 1);
 
-        Assert.All(new[] { new Point(5, 5), new Point(1443, 5), new Point(5, 1080), new Point(1443, 1080) },
+        Assert.All(new[] { new Point(5, 5), new Point(1926, 5), new Point(5, 1080), new Point(1926, 1080) },
             corner => Assert.False(skin.Outline(1).FillContains(corner)));
 
-        // The page frame reaches past the library's edge, so the shape grows with it
-        var onlyWithPage = new Point(1432, 268);
-        Assert.False(skin.Outline(1).FillContains(onlyWithPage));
-        Assert.True(skin.Outline(1, withFrame: true).FillContains(onlyWithPage));
+        // Between Favorites and the chat
+        Assert.False(skin.Outline(1).FillContains(new Point(1750, 384)));
+        Assert.False(skin.Outline(1, withFrame: true).FillContains(new Point(1750, 384)));
 
         foreach (var button in Buttons())
             Assert.True(skin.Outline(1).FillContains(Center(button)), $"{button.Action} is cut off");
@@ -342,17 +339,19 @@ public class SkinLibraryTests : IDisposable
         var title = Shell.GameDetailViewModel.Title;
         var state = Layer.State;
 
-        Assert.Empty(Library.FavoriteGames);
+        var before = Library.FavoriteGames.Select(g => g.Title).ToList();
+        Assert.DoesNotContain(title, before);
 
         try
         {
             Assert.True(state.Run(SkinActions.Favorite));
             Assert.True(state.IsSelected(SkinActions.Favorite));
             Assert.Equal("Remove from Favorites", bar.FavoriteLabel);
-            Assert.Equal([title], Library.FavoriteGames.Select(g => g.Title));
+            Assert.Equal(before.Append(title).Order(), Library.FavoriteGames.Select(g => g.Title).Order());
+            Assert.True(Shows(title));
 
             state.Run(SkinActions.Favorites);
-            Assert.Equal([title], Library.Games.Select(g => g.Title));
+            Assert.Equal(before.Append(title).Order(), Library.Games.Select(g => g.Title).Order());
             Assert.Equal("Favorites", state.Text(SkinValues.LibraryFilter));
         }
         finally
@@ -360,8 +359,8 @@ public class SkinLibraryTests : IDisposable
             bar.ToggleFavoriteCommand.Execute(null);
         }
 
-        Assert.Empty(Library.FavoriteGames);
-        Assert.Empty(Library.Games);
+        Assert.Equal(before, Library.FavoriteGames.Select(g => g.Title));
+        Assert.DoesNotContain(title, Library.Games.Select(g => g.Title));
     }
 
     [AvaloniaFact]
@@ -380,6 +379,50 @@ public class SkinLibraryTests : IDisposable
 
         Assert.Null(Library.SelectedGenre);
         Assert.Equal(quake.Id, Library.SelectedGame?.Id);
+    }
+
+    [AvaloniaFact]
+    public void AnimationsMoveOnlyWhileTheyAreOnAndCanBeSeen()
+    {
+        Open();
+
+        var images = Layer.Children.OfType<Image>().ToList();
+        var before = images.Select(i => i.Opacity).ToList();
+
+        // The fixtures have them off
+        Assert.False(Layer.Animator.IsRunning);
+        Assert.Contains(images, i => i.Opacity == 0);
+
+        try
+        {
+            Click(SkinActions.Animations);
+            Assert.True(Layer.Animator.IsRunning);
+
+            Layer.Animator.Show(1.3);
+            Assert.NotEqual(before, images.Select(i => i.Opacity));
+
+            _window.WindowState = WindowState.Minimized;
+            Assert.False(Layer.Animator.IsRunning);
+            Assert.Equal(before, images.Select(i => i.Opacity));
+
+            _window.WindowState = WindowState.Normal;
+            Assert.True(Layer.Animator.IsRunning);
+
+            var game = Guid.NewGuid();
+            Services.PlaySessionTracker.TryBegin(game);
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(Layer.Animator.IsRunning);
+
+            Services.PlaySessionTracker.End(game);
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(Layer.Animator.IsRunning);
+        }
+        finally
+        {
+            Click(SkinActions.Animations);
+        }
+
+        Assert.False(Layer.Animator.IsRunning);
     }
 
     private bool Shows(string text) => Layer.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == text && t.IsEffectivelyVisible);

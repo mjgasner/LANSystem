@@ -54,6 +54,8 @@ public class SkinTests
         { "inset leaving no room", json => json["content"]!["inset"] = new JsonArray(500, 0, 500, 0) },
         { "surface that isn't a color", json => json["content"]!["surface"] = "mostly blue" },
         { "unknown condition", json => json["elements"]![0]!["when"] = new JsonArray("raining") },
+        { "animated button", json => json["elements"]![0]!["animate"] = new JsonArray(new JsonObject { ["kind"] = "pulse" }) },
+        { "flashing image", json => json["elements"]!.AsArray().Add(new JsonObject { ["type"] = "image", ["image"] = (string)json["body"]!, ["rect"] = new JsonArray(0, 0, 50, 50), ["animate"] = new JsonArray(new JsonObject { ["kind"] = "pulse", ["seconds"] = 0.1 }) }) },
         { "null elements", json => json["elements"] = null },
     };
 

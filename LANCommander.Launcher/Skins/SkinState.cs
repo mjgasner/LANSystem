@@ -9,6 +9,7 @@ using Avalonia.Threading;
 using LANCommander.Launcher.Services;
 using LANCommander.Launcher.ViewModels;
 using LANCommander.Launcher.ViewModels.Components;
+using LANCommander.SDK.Providers;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
@@ -24,6 +25,8 @@ public static class SkinActions
     public const string Library = "nav.library";
     public const string Depot = "nav.depot";
     public const string Downloads = "nav.downloads";
+    public const string ClearDownloads = "download.clear";
+    public const string Animations = "skin.animations";
     public const string Settings = "nav.settings";
     public const string Back = "nav.back";
     public const string Refresh = "library.refresh";
@@ -35,6 +38,7 @@ public static class SkinActions
     public const string Random = "library.random";
     public const string Search = "library.search";
     public const string Chat = "chat.open";
+    public const string LiveChat = "chat.live";
     public const string Primary = "game.primary";
     public const string Play = "game.play";
     public const string Stop = "game.stop";
@@ -50,7 +54,7 @@ public static class SkinActions
     {
         Minimize, Maximize, Menu, Close, Library, Depot, Downloads, Settings, Back, Refresh, Filter, Installed, Previous,
         Next, Random, Search, Chat, Primary, Play, Stop, GameMenu, GamePage, Manage, Verify, Folder, Manual,
-        Favorites, Favorite,
+        Favorites, Favorite, ClearDownloads, Animations, LiveChat,
     };
 }
 
@@ -64,12 +68,15 @@ public static class SkinValues
     public const string DownloadTitle = "download.title";
     public const string DownloadSpeed = "download.speed";
     public const string DownloadDetail = "download.detail";
+    public const string DownloadRemaining = "download.remaining";
+    public const string DownloadQueue = "download.queue";
     public const string DownloadProgress = "download.progress";
     public const string LibraryCount = "library.count";
     public const string LibraryInstalled = "library.installed";
     public const string LibraryFilter = "library.filter";
     public const string LibraryPosition = "library.position";
     public const string PlayTime = "library.playTime";
+    public const string ChatPeople = "chat.people";
     public const string PlayersPlaying = "players.playing";
     public const string GameTitle = "game.title";
     public const string GamePrimary = "game.primary";
@@ -81,8 +88,8 @@ public static class SkinValues
 
     public static readonly IReadOnlySet<string> Text = new HashSet<string>
     {
-        PageTitle, PlayerName, Status, ServerStatus, DownloadTitle, DownloadSpeed, DownloadDetail, LibraryCount,
-        LibraryInstalled, LibraryFilter, LibraryPosition, PlayTime, PlayersPlaying, GameTitle, GamePrimary, GameGenres,
+        PageTitle, PlayerName, Status, ServerStatus, DownloadTitle, DownloadSpeed, DownloadDetail, DownloadRemaining, DownloadQueue, LibraryCount,
+        LibraryInstalled, LibraryFilter, LibraryPosition, PlayTime, ChatPeople, PlayersPlaying, GameTitle, GamePrimary, GameGenres,
         GameReleased, GamePlayers, GameSize, GameLastPlayed,
     };
 
@@ -99,10 +106,13 @@ public static class SkinViews
     public const string Favorites = "library.favorites";
     public const string GameCover = "game.cover";
     public const string Playing = "players.playing";
+    public const string DownloadRing = "download.ring";
+    public const string DownloadGraph = "download.graph";
+    public const string Chat = "chat.live";
 
     public static readonly IReadOnlySet<string> All = new HashSet<string>
     {
-        LibraryList, LibrarySearch, RecentlyPlayed, MostPlayed, Favorites, GameCover, Playing,
+        LibraryList, LibrarySearch, RecentlyPlayed, MostPlayed, Favorites, GameCover, Playing, DownloadRing, DownloadGraph, Chat,
     };
 }
 
@@ -118,6 +128,7 @@ internal sealed class SkinState : IDisposable
     private readonly MainWindowViewModel _main;
     private readonly INavigationService? _navigation;
     private readonly PresenceService? _presence;
+    private readonly SettingsProvider<Settings.Settings>? _settings;
     private readonly bool _showsLibrary;
     private readonly DispatcherTimer _openTimer;
 
@@ -153,6 +164,9 @@ internal sealed class SkinState : IDisposable
         _navigation = navigation;
         _showsLibrary = showsLibrary;
         _presence = App.Services?.GetService<PresenceService>();
+        _settings = App.Services?.GetService<SettingsProvider<Settings.Settings>>();
+
+        PlaySessionTracker.Changed += OnPlayingChanged;
 
         _openTimer = new DispatcherTimer { Interval = OpenDelay };
         _openTimer.Tick += (_, _) => OpenSelected();
@@ -175,6 +189,8 @@ internal sealed class SkinState : IDisposable
     /// <summary>Null until someone has signed in.</summary>
     public LibraryViewModel? Library => _main.IsShellActive ? Shell.LibraryViewModel : null;
 
+    public ChatWindowViewModel? Chat => _main.IsShellActive ? Shell.Chat : null;
+
     /// <summary>The library game on show, once one has been opened.</summary>
     public GameDetailViewModel? Game => Library != null && Shell.GameDetailViewModel is { } game && game.Id != Guid.Empty ? game : null;
 
@@ -195,6 +211,15 @@ internal sealed class SkinState : IDisposable
 
     private DateTime? _seededNow;
 
+    /// <summary>How far the current download is, from 0 to 1. Null when there is none.</summary>
+    public double? DownloadProgress => ActiveDownload == null ? null : Progress(SkinValues.DownloadProgress);
+
+    /// <summary>The current download's speed over its last moments, oldest first. Null when there is none.</summary>
+    public IReadOnlyList<double>? DownloadSpeeds => ActiveDownload == null ? null : ActiveDownload.CurrentItem?.SpeedHistory ?? [];
+
+    /// <summary>Animations are on, and there is no game being played that could use the computer's attention.</summary>
+    public bool IsAnimated => _settings?.CurrentValue.Window.SkinAnimations == true && !PlaySessionTracker.IsAnyActive;
+
     public bool Is(SkinCondition condition) => condition switch
     {
         SkinCondition.Library => IsLibraryMode,
@@ -202,6 +227,7 @@ internal sealed class SkinState : IDisposable
         SkinCondition.Online => _main.IsShellActive && !Shell.IsOfflineMode,
         SkinCondition.Offline => !_main.IsShellActive || Shell.IsOfflineMode,
         SkinCondition.Downloading => ActiveDownload != null,
+        SkinCondition.Playable => IsEnabled(SkinActions.Primary),
         _ => false,
     };
 
@@ -214,11 +240,14 @@ internal sealed class SkinState : IDisposable
         SkinValues.DownloadTitle => ActiveDownload?.CurrentItem?.Title,
         SkinValues.DownloadSpeed => ActiveDownload?.TransferSpeedText,
         SkinValues.DownloadDetail => ActiveDownload?.CurrentProgressText,
+        SkinValues.DownloadRemaining => ActiveDownload?.TimeRemainingText,
+        SkinValues.DownloadQueue => QueueText(),
         SkinValues.LibraryCount => Library?.Games.Count.ToString("N0"),
         SkinValues.LibraryInstalled => Library?.Games.Count(g => g.IsInstalled).ToString("N0"),
         SkinValues.LibraryFilter => Library is not { } library ? null : library.SelectedGenre?.Name ?? (library.ShowFavoritesOnly ? "Favorites" : library.ShowInstalledOnly ? "Installed" : "All Games"),
         SkinValues.LibraryPosition => Position() is >= 0 and var index ? $"{index + 1:N0} / {Library!.Games.Count:N0}" : null,
         SkinValues.PlayTime => SkinPlayHistory.Hours(TimeSpan.FromTicks(History.Sum(g => g.Played.Ticks))),
+        SkinValues.ChatPeople => Chat?.RoomPeople switch { null or 0 => null, 1 => "Just you", var people => $"{people} people" },
         SkinValues.PlayersPlaying => Playing.Count.ToString("N0"),
         SkinValues.GameTitle => Game?.Title,
         SkinValues.GamePrimary => Game is { } game ? PrimaryLabel(game.ActionBar) : null,
@@ -231,6 +260,17 @@ internal sealed class SkinState : IDisposable
         SkinValues.GameLastPlayed => Game?.ActionBar.LastPlayed,
         _ => null,
     };
+
+    private string? QueueText()
+    {
+        if (!_main.IsShellActive || Shell.DownloadQueue is not { } downloads)
+            return null;
+
+        var waiting = downloads.QueueItems.Count(i => i.IsQueued);
+        var failed = downloads.QueueItems.Count(i => i.IsFailed);
+
+        return string.Join("  ", new[] { (waiting, "waiting"), (failed, "failed") }.Where(c => c.Item1 > 0).Select(c => $"{c.Item1} {c.Item2}"));
+    }
 
     private static string PrimaryLabel(GameActionBarViewModel game) =>
         game.IsRunning ? "STOP"
@@ -267,6 +307,11 @@ internal sealed class SkinState : IDisposable
 
             case SkinActions.GamePage:
                 SetGamePage(true);
+                return true;
+
+            case SkinActions.Animations:
+                _settings?.Update(s => s.Window.SkinAnimations = !s.Window.SkinAnimations);
+                Changed?.Invoke();
                 return true;
 
             case SkinActions.Installed:
@@ -312,6 +357,7 @@ internal sealed class SkinState : IDisposable
         SkinActions.Depot => Shell.ShowDepotCommand,
         SkinActions.Downloads => Shell.ShowDownloadQueueCommand,
         SkinActions.Settings => Shell.ShowSettingsCommand,
+        SkinActions.ClearDownloads => Shell.DownloadQueue?.ClearCompletedCommand,
         SkinActions.Refresh => Shell.RefreshCommand,
         SkinActions.Chat => Shell.OpenChatCommand,
         SkinActions.Primary => Game is { ActionBar.IsInstalled: true } installed ? installed.ActionBar.PrimaryActionCommand : Game?.ActionBar.InstallCommand,
@@ -327,13 +373,15 @@ internal sealed class SkinState : IDisposable
 
     public bool IsEnabled(string action) => action switch
     {
-        SkinActions.Minimize or SkinActions.Maximize or SkinActions.Close => true,
+        SkinActions.Minimize or SkinActions.Maximize or SkinActions.Close or SkinActions.Animations => true,
         // The rest belong to the shell, whose pages don't exist until someone has signed in
         _ when !_main.IsShellActive => false,
+        SkinActions.ClearDownloads => Shell.DownloadQueue?.HasFinishedItems == true,
         SkinActions.Library => Shell.AreUserLibrariesEnabled,
         SkinActions.Refresh => !Shell.IsOfflineMode && !Shell.IsSyncing,
         SkinActions.Back => _showGamePage || !IsLibraryMode && _navigation?.CanGoBack == true,
         SkinActions.Installed or SkinActions.Favorites or SkinActions.Filter or SkinActions.Search => Library != null,
+        SkinActions.LiveChat => !Shell.IsOfflineMode,
         SkinActions.Previous or SkinActions.Next or SkinActions.Random => Library?.Games.Count > 1,
         _ when action.StartsWith("game.", StringComparison.Ordinal) => IsGameEnabled(action),
         _ => true,
@@ -360,7 +408,7 @@ internal sealed class SkinState : IDisposable
         };
     }
 
-    public bool IsSelected(string action) => _main.IsShellActive && action switch
+    public bool IsSelected(string action) => action == SkinActions.Animations ? _settings?.CurrentValue.Window.SkinAnimations == true : _main.IsShellActive && action switch
     {
         SkinActions.Library => Shell.ContentView is LibraryViewModel || Shell.IsLibraryRail,
         SkinActions.Depot => Shell.IsDepotRail || Shell.IsDepotBrowseRail,
@@ -378,6 +426,8 @@ internal sealed class SkinState : IDisposable
         if (Library is not { } library)
             return;
 
+        ShowLibrary(keepGamePage: true);
+
         // Through the list, so both always show the same game. One that's filtered out clears the filters, and is
         // chosen once it's back: the search filter takes a moment.
         if (library.Games.FirstOrDefault(g => g.Id == gameId) is { } item)
@@ -392,6 +442,7 @@ internal sealed class SkinState : IDisposable
     public void Dispose()
     {
         _disposed = true;
+        PlaySessionTracker.Changed -= OnPlayingChanged;
         _openTimer.Stop();
 
         _main.PropertyChanged -= OnChanged;
@@ -446,6 +497,8 @@ internal sealed class SkinState : IDisposable
 
         library.SelectedGame = from < 0 ? library.Games[by > 0 ? (by - 1) % count : count - 1] : library.Games[(from + by + count) % count];
     }
+
+    private void OnPlayingChanged(Guid gameId, bool isPlaying) => OnPresenceChanged(null, null);
 
     private void OnPresenceChanged(object? sender, Guid? userId) => Dispatcher.UIThread.Post(() =>
     {
@@ -616,6 +669,7 @@ internal sealed class SkinState : IDisposable
         var current = new INotifyPropertyChanged?[]
         {
             Shell.DownloadQueue,
+            _showsLibrary ? Shell.Chat : null,
             _showsLibrary ? Shell.LibraryViewModel : null,
             _showsLibrary ? Shell.GameDetailViewModel : null,
             _showsLibrary ? Shell.GameDetailViewModel?.ActionBar : null,

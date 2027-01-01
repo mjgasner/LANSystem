@@ -192,9 +192,28 @@ public sealed partial class Skin : IDisposable
         return geometry;
     }
 
+    private static void ReadAnimations(SkinElement element)
+    {
+        Require(element.Animate.Count == 0 || element.Type == SkinElementType.Image, "only images can be animated");
+        Require(element.Animate.Count <= 4, "an image has more than 4 animations");
+
+        foreach (var animation in element.Animate)
+        {
+            // Nothing that flashes fast
+            Require(animation.Seconds is >= 0.5 and <= 600 && animation.Pause is >= 0 and <= 600 && animation.Delay is >= 0 and <= 600, "an animation takes from 0.5 to 600 seconds");
+
+            if (animation.Kind == SkinAnimationKind.Float)
+                Require(animation.Move is [>= -200 and <= 200, >= -200 and <= 200], "a floating image needs a move of up to 200 each way");
+
+            if (animation.Kind == SkinAnimationKind.Path)
+                ReadShape(animation.Path ?? string.Empty, "animation path");
+        }
+    }
+
     private void ReadElement(SkinElement element, Func<string, Stream> open)
     {
         ReadRect(element.Rect, $"{element.Type} element");
+        ReadAnimations(element);
 
         switch (element.Type)
         {
