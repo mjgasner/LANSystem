@@ -177,8 +177,12 @@ public sealed class FixtureContext : IDisposable
         services.AddSingleton<ITaskbarProgressService, FixtureTaskbarProgressService>();
         services.AddSingleton<NotificationService>();
         services.AddSingleton<TaskbarProgressService>();
+        services.AddSingleton<FavoriteGames>();
         services.AddSingleton<INavigationService, NavigationService>();
         services.AddSingleton<IViewRegistry>(_ => App.CreateViewRegistry());
+
+        // No skins of the user's own
+        Skins.SkinLibrary.Folder = Path.Combine(Path.GetTempPath(), "LANCommander.Fixtures", "Skins");
 
         // Plugins install into an empty scratch folder, and none are loaded
         var pluginsPath = Path.Combine(Path.GetTempPath(), "LANCommander.Fixtures", "Plugins");
@@ -201,6 +205,8 @@ public sealed class FixtureContext : IDisposable
     private static void ConfigureSettings(Settings.Settings settings)
     {
         settings.Authentication.ServerAddress = new Uri(ServerAddress);
+        // Pictures of something that moves would differ each time
+        settings.Window.SkinAnimations = false;
         settings.Games.InstallDirectories = [@"C:\Games", @"D:\Games"];
     }
 }

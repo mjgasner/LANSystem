@@ -75,6 +75,12 @@ class Program
             return;
         }
 
+        if (Skins.SkinCheck.RunFromCommandLine(args) is { } skinExitCode)
+        {
+            Environment.ExitCode = skinExitCode;
+            return;
+        }
+
         if (args.Any(a => CliVerbs.Any(v => v.Equals(a, StringComparison.OrdinalIgnoreCase)))
             || args.Any(a => a is "--help" or "--version"))
         {
@@ -144,7 +150,8 @@ class Program
             .UsePlatformDetect()
             .WithInterFont()
             .LogToTrace()
-            .WithRenderingOverrides();
+            .WithRenderingOverrides()
+            .WithSkinRendering();
 
     static async Task RunHeadlessAsync(string[] args)
     {

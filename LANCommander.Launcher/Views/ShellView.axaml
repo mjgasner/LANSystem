@@ -65,7 +65,7 @@
 
         <!-- ── Footer ────────────────────────────────────────────────── -->
         <Border Grid.Row="1" Grid.ColumnSpan="2"
-                Background="Black"
+                Background="{DynamicResource ShellFooterBrush}"
                 BorderBrush="{DynamicResource HairlineBorderBrush}"
                 BorderThickness="0,1,0,0"
                 Padding="10,0">
@@ -156,6 +156,7 @@
                             <ProgressBar Grid.Column="2"
                                          Value="{Binding DownloadQueue.CurrentProgress}"
                                          Minimum="0" Maximum="1"
+                                         MinWidth="0"
                                          Height="4" MinHeight="4"
                                          VerticalAlignment="Center"
                                          ToolTip.Tip="{Binding DownloadQueue.CurrentStatus}" />

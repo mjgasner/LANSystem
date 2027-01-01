@@ -288,7 +288,11 @@ public class ChatHubClient : IChatClient, IChatHubClient, IDisposable
         if (_hub == null)
             throw new InvalidOperationException("Chat hub is not connected");
         
-        return await _hub.GetMessagesAsync(threadId, cursor, count);
+        var messages = await _hub.GetMessagesAsync(threadId, cursor, count);
+
+        messages.Items = messages.Items?.Select(ChatClient.WithSentTime).ToList() ?? [];
+
+        return messages;
     }
 
     public async Task<int> GetUnreadMessageCountAsync(Guid threadId)

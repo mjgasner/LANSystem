@@ -1,0 +1,259 @@
+{
+  "schema": 1,
+  "name": "Reactor",
+  "author": "LAN System",
+  "size": [
+    1220,
+    760
+  ],
+  "imageScale": 2,
+  "body": "body.png",
+  "outline": "F1 M 190 300 C 194 220 196 170 186 128 C 172 78 146 38 88 6 C 160 6 232 22 292 34 C 338 40 350 8 402 6 L 704 6 C 756 8 806 40 846 48 C 902 58 940 50 980 30 C 1028 4 1092 2 1138 26 C 1182 50 1202 96 1190 146 C 1182 182 1156 196 1156 240 L 1156 290 C 1156 336 1216 352 1216 436 C 1216 520 1164 552 1158 606 C 1156 664 1198 694 1216 756 C 1162 726 1120 716 1060 716 C 982 716 942 754 860 754 L 444 754 C 372 754 340 720 280 716 C 222 712 180 732 106 756 C 146 712 176 680 184 624 C 190 570 192 520 190 460 Z M 4 380 A 100 100 0 1 1 204 380 A 100 100 0 1 1 4 380 Z M 132 16 L 164 50 C 72 92 42 182 66 300 L 38 312 C 4 176 40 62 132 16 Z M 38 448 L 66 460 C 42 572 72 672 156 722 L 130 754 C 38 690 4 566 38 448 Z M 1168 376 C 1156 430 1156 486 1166 536 C 1206 486 1204 412 1168 376 Z",
+  "content": {
+    "rect": [
+      205,
+      96,
+      920,
+      560
+    ],
+    "shape": "M 233 96 L 1073 96 C 1102 96 1125 119 1125 148 L 1125 628 L 1097 656 L 225 656 L 205 636 L 205 124 Z"
+  },
+  "elements": [
+    {
+      "type": "button",
+      "action": "nav.library",
+      "label": "My Library",
+      "rect": [
+        44,
+        289,
+        120,
+        62
+      ],
+      "shape": "M 48.72 314.12 A 86 86 0 0 1 159.28 314.12 L 129.28 346.46 A 42 42 0 0 0 78.72 346.46 Z",
+      "images": {
+        "normal": "library-normal.png",
+        "hover": "library-hover.png",
+        "pressed": "library-pressed.png",
+        "disabled": "library-disabled.png",
+        "selected": "library-selected.png"
+      }
+    },
+    {
+      "type": "button",
+      "action": "nav.depot",
+      "label": "Depot",
+      "rect": [
+        133,
+        320,
+        62,
+        120
+      ],
+      "shape": "M 169.88 324.72 A 86 86 0 0 1 169.88 435.28 L 137.54 405.28 A 42 42 0 0 0 137.54 354.72 Z",
+      "images": {
+        "normal": "depot-normal.png",
+        "hover": "depot-hover.png",
+        "pressed": "depot-pressed.png",
+        "disabled": "depot-disabled.png",
+        "selected": "depot-selected.png"
+      }
+    },
+    {
+      "type": "button",
+      "action": "nav.downloads",
+      "label": "Downloads",
+      "rect": [
+        44,
+        409,
+        120,
+        62
+      ],
+      "shape": "M 159.28 445.88 A 86 86 0 0 1 48.72 445.88 L 78.72 413.54 A 42 42 0 0 0 129.28 413.54 Z",
+      "images": {
+        "normal": "downloads-normal.png",
+        "hover": "downloads-hover.png",
+        "pressed": "downloads-pressed.png",
+        "disabled": "downloads-disabled.png",
+        "selected": "downloads-selected.png"
+      }
+    },
+    {
+      "type": "button",
+      "action": "nav.settings",
+      "label": "Settings",
+      "rect": [
+        13,
+        320,
+        62,
+        120
+      ],
+      "shape": "M 38.12 435.28 A 86 86 0 0 1 38.12 324.72 L 70.46 354.72 A 42 42 0 0 0 70.46 405.28 Z",
+      "images": {
+        "normal": "settings-normal.png",
+        "hover": "settings-hover.png",
+        "pressed": "settings-pressed.png",
+        "disabled": "settings-disabled.png",
+        "selected": "settings-selected.png"
+      }
+    },
+    {
+      "type": "button",
+      "action": "library.refresh",
+      "label": "Refresh library",
+      "rect": [
+        66,
+        342,
+        77,
+        77
+      ],
+      "shape": "M 70 380 A 34 34 0 1 1 138 380 A 34 34 0 1 1 70 380 Z",
+      "images": {
+        "normal": "refresh-normal.png",
+        "hover": "refresh-hover.png",
+        "pressed": "refresh-pressed.png",
+        "disabled": "refresh-disabled.png"
+      }
+    },
+    {
+      "type": "button",
+      "action": "window.minimize",
+      "label": "Minimize",
+      "rect": [
+        992,
+        38,
+        41,
+        41
+      ],
+      "shape": "M 996 58 A 16 16 0 1 1 1028 58 A 16 16 0 1 1 996 58 Z",
+      "images": {
+        "normal": "minimize-normal.png",
+        "hover": "minimize-hover.png",
+        "pressed": "minimize-pressed.png",
+        "disabled": "minimize-disabled.png"
+      }
+    },
+    {
+      "type": "button",
+      "action": "window.menu",
+      "label": "Profile and menu",
+      "rect": [
+        1033,
+        23,
+        51,
+        51
+      ],
+      "shape": "M 1037 48 A 21 21 0 1 1 1079 48 A 21 21 0 1 1 1037 48 Z",
+      "images": {
+        "normal": "menu-normal.png",
+        "hover": "menu-hover.png",
+        "pressed": "menu-pressed.png",
+        "disabled": "menu-disabled.png"
+      }
+    },
+    {
+      "type": "button",
+      "action": "window.close",
+      "label": "Close",
+      "rect": [
+        1085,
+        35,
+        59,
+        59
+      ],
+      "shape": "M 1089 64 A 25 25 0 1 1 1139 64 A 25 25 0 1 1 1089 64 Z",
+      "images": {
+        "normal": "close-normal.png",
+        "hover": "close-hover.png",
+        "pressed": "close-pressed.png",
+        "disabled": "close-disabled.png"
+      }
+    },
+    {
+      "type": "button",
+      "action": "nav.back",
+      "label": "Back",
+      "rect": [
+        367,
+        681,
+        51,
+        51
+      ],
+      "shape": "M 371 706 A 21 21 0 1 1 413 706 A 21 21 0 1 1 371 706 Z",
+      "images": {
+        "normal": "back-normal.png",
+        "hover": "back-hover.png",
+        "pressed": "back-pressed.png",
+        "disabled": "back-disabled.png"
+      }
+    },
+    {
+      "type": "button",
+      "action": "chat.open",
+      "label": "Chat",
+      "rect": [
+        853,
+        673,
+        55,
+        55
+      ],
+      "shape": "M 857 700 A 23 23 0 1 1 903 700 A 23 23 0 1 1 857 700 Z",
+      "images": {
+        "normal": "chat-normal.png",
+        "hover": "chat-hover.png",
+        "pressed": "chat-pressed.png",
+        "disabled": "chat-disabled.png"
+      }
+    },
+    {
+      "type": "text",
+      "bind": "page.title",
+      "empty": "LANCOMMANDER",
+      "rect": [
+        412,
+        25,
+        286,
+        26
+      ],
+      "fontSize": 17,
+      "color": "#C8FF6A",
+      "align": "center"
+    },
+    {
+      "type": "text",
+      "bind": "launcher.status",
+      "empty": "READY",
+      "rect": [
+        412,
+        49,
+        220,
+        18
+      ],
+      "fontSize": 11,
+      "color": "#7FC43A",
+      "align": "left"
+    },
+    {
+      "type": "text",
+      "bind": "download.speed",
+      "rect": [
+        612,
+        49,
+        86,
+        18
+      ],
+      "fontSize": 11,
+      "color": "#7FC43A",
+      "align": "right"
+    },
+    {
+      "type": "progress",
+      "bind": "download.progress",
+      "rect": [
+        433,
+        695,
+        402,
+        14
+      ],
+      "image": "progress.png"
+    }
+  ]
+}

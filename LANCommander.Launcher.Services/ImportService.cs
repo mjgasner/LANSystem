@@ -215,11 +215,7 @@ namespace LANCommander.Launcher.Services
 
             try
             {
-                installedGames = await dbContext.Games
-                    .AsNoTracking()
-                    .Where(g => g.Installed && g.InstallDirectory != null)
-                    .Where(g => libraryGameIds.Contains(g.Id) || (g.BaseGameId != null && libraryGameIds.Contains(g.BaseGameId.Value)))
-                    .ToListAsync();
+                installedGames = await GetInstalledGamesAsync(libraryGameIds);
             }
             catch (Exception ex)
             {
@@ -251,6 +247,24 @@ namespace LANCommander.Launcher.Services
             });
 
             await Task.WhenAll(tasks);
+        }
+
+        /// <summary>
+        /// The installed games in the library, and the installed addons of games in it. Membership is checked in
+        /// memory: BaseGameId has a value converter, and SQLite can't translate a list of ids compared with it.
+        /// </summary>
+        internal async Task<List<Data.Models.Game>> GetInstalledGamesAsync(IReadOnlyCollection<Guid> libraryGameIds)
+        {
+            var ids = libraryGameIds.ToHashSet();
+
+            var installedGames = await dbContext.Games
+                .AsNoTracking()
+                .Where(g => g.Installed && g.InstallDirectory != null)
+                .ToListAsync();
+
+            return installedGames
+                .Where(g => ids.Contains(g.Id) || (g.BaseGameId is Guid baseGameId && ids.Contains(baseGameId)))
+                .ToList();
         }
 
         /// <summary>

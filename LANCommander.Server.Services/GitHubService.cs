@@ -1,3 +1,4 @@
+using LANCommander.SDK.Updating;
 using LANCommander.Server.Services.Abstractions;
 using LANCommander.Server.Services.Models;
 using LANCommander.Server.Settings.Enums;
@@ -9,13 +10,32 @@ namespace LANCommander.Server.Services;
 
 public class GitHubService(ILogger<GitHubService> logger, IVersionProvider versionProvider) : IGitHubService
 {
-    private const string _owner = "LANCommander";
-    private const string _repository = "LANCommander";
+    private const string _owner = ForkReleases.Owner;
+    private const string _repository = ForkReleases.Repository;
     private const string _nightlyWorkflowFile = "LANCommander.Nightly.yml";
     
-    private GitHubClient _client = new GitHubClient(new ProductHeaderValue(_repository));
+    private readonly IGitHubClient _client = new GitHubClient(new ProductHeaderValue(_repository));
+
+    internal GitHubService(ILogger<GitHubService> logger, IVersionProvider versionProvider, IGitHubClient client) : this(logger, versionProvider) =>
+        _client = client;
 
     public async Task<SemVersion> GetLatestVersionAsync(ReleaseChannel releaseChannel)
+    {
+        try
+        {
+            var latest = await FindLatestVersionAsync(releaseChannel);
+
+            // Never an official release, even if one is copied into the fork's repository
+            return ForkReleases.IsForkVersion(latest) ? latest : versionProvider.GetCurrentVersion();
+        }
+        catch (NotFoundException)
+        {
+            // The fork has published no releases, or doesn't run the nightly workflow
+            return versionProvider.GetCurrentVersion();
+        }
+    }
+
+    private async Task<SemVersion> FindLatestVersionAsync(ReleaseChannel releaseChannel)
     {
         string version = "";
             
@@ -31,7 +51,7 @@ public class GitHubService(ILogger<GitHubService> logger, IVersionProvider versi
                     .FirstOrDefault();
             }
 
-            version = release.TagName;
+            version = release?.TagName ?? "";
         }
 
         if (releaseChannel == ReleaseChannel.Prerelease)
@@ -50,6 +70,9 @@ public class GitHubService(ILogger<GitHubService> logger, IVersionProvider versi
                 .Where(r => r.Conclusion == WorkflowRunConclusion.Success)
                 .OrderByDescending(r => r.CreatedAt)
                 .FirstOrDefault();
+
+            if (latestRun == null)
+                return versionProvider.GetCurrentVersion();
             
             var artifacts = await _client.Actions.Artifacts.ListWorkflowArtifacts(_owner, _repository, latestRun.Id);
 
@@ -85,11 +108,13 @@ public class GitHubService(ILogger<GitHubService> logger, IVersionProvider versi
 
     public async Task<IEnumerable<Release>> GetReleasesAsync(int count)
     {
-        return await _client.Repository.Release.GetAll(_owner, _repository, new ApiOptions
+        var releases = await _client.Repository.Release.GetAll(_owner, _repository, new ApiOptions
         {
             PageSize = count,
             PageCount = 1,
         });
+
+        return releases.Where(r => ForkReleases.IsForkVersion(r.TagName)).ToList();
     }
 
     public async Task<IEnumerable<Artifact>> GetNightlyArtifactsAsync(string versionOverride = null)

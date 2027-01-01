@@ -171,6 +171,9 @@ public abstract partial class GamesCollectionViewModel : ViewModelBase
     private bool _showInstalledOnly;
 
     [ObservableProperty]
+    private bool _showFavoritesOnly;
+
+    [ObservableProperty]
     private string? _selectedMinPlayers;
 
     [ObservableProperty]
@@ -213,6 +216,7 @@ public abstract partial class GamesCollectionViewModel : ViewModelBase
         SelectedMinPlayers    = null;
         ShowInLibraryOnly     = false;
         ShowInstalledOnly     = false;
+        ShowFavoritesOnly     = false;
         SelectedSortBy        = SortBy.Title;
         SortAscending         = true;
         SelectedGroupBy       = IsHorizontalView ? GroupBy.FirstLetter : GroupBy.None;
@@ -234,6 +238,9 @@ public abstract partial class GamesCollectionViewModel : ViewModelBase
     private Task Refresh() => LoadGamesAsync();
 
     // ── Filter / group pipeline ───────────────────────────────────────────────
+
+    /// <summary>Whether a game passes the favorites filter, which only the library has.</summary>
+    protected virtual bool IsFavorite(Guid gameId) => false;
 
     protected void ApplyFilters()
     {
@@ -274,6 +281,9 @@ public abstract partial class GamesCollectionViewModel : ViewModelBase
             filtered = filtered.Where(g =>
                 !string.IsNullOrEmpty(g.Publishers) &&
                 g.Publishers.Contains(SelectedPublisher, StringComparison.OrdinalIgnoreCase));
+
+        if (ShowFavoritesOnly)
+            filtered = filtered.Where(g => IsFavorite(g.Id));
 
         if (ShowInstalledOnly)
             filtered = filtered.Where(g => g.IsInstalled);
@@ -398,6 +408,7 @@ public abstract partial class GamesCollectionViewModel : ViewModelBase
     partial void OnSelectedPublisherChanged(string? value)       => ApplyFilters();
     partial void OnSelectedMultiplayerTypeChanged(string? value) => ApplyFilters();
     partial void OnShowInstalledOnlyChanged(bool value)          => ApplyFilters();
+    partial void OnShowFavoritesOnlyChanged(bool value)          => ApplyFilters();
     partial void OnSelectedMinPlayersChanged(string? value)       => ApplyFilters();
 
     // ── Helpers for subclasses ────────────────────────────────────────────────

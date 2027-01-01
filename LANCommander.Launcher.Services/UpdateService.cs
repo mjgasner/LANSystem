@@ -312,8 +312,10 @@ namespace LANCommander.Launcher.Services
 
         public static SemVersion GetCurrentVersion() => VersionHelper.GetCurrentVersion();
 
+        // Servers running official LANCommander offer official launchers, which would replace the fork's
         private static bool IsNewer(string? version) =>
             SemVersion.TryParse(version, SemVersionStyles.Any, out var parsed)
+            && ForkReleases.IsForkVersion(parsed)
             && parsed.ComparePrecedenceTo(GetCurrentVersion()) > 0;
 
         private void TryDelete(string path)

@@ -1,0 +1,358 @@
+{
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "schema": {
+      "type": "integer"
+    },
+    "name": {
+      "type": "string"
+    },
+    "author": {
+      "type": "string"
+    },
+    "size": {
+      "type": "array",
+      "items": {
+        "type": "number"
+      }
+    },
+    "imageScale": {
+      "type": "number"
+    },
+    "body": {
+      "type": "string"
+    },
+    "font": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "outline": {
+      "type": "string"
+    },
+    "content": {
+      "type": "object",
+      "properties": {
+        "rect": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          }
+        },
+        "shape": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "inset": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "number"
+          }
+        },
+        "surface": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "frame": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "properties": {
+            "rect": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              }
+            },
+            "image": {
+              "type": "string"
+            },
+            "outline": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "elements": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "enum": [
+              "button",
+              "text",
+              "progress",
+              "panel",
+              "image"
+            ]
+          },
+          "rect": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          },
+          "when": {
+            "type": "array",
+            "items": {
+              "enum": [
+                "library",
+                "page",
+                "online",
+                "offline",
+                "downloading",
+                "playable"
+              ]
+            }
+          },
+          "animate": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "enum": [
+                    "pulse",
+                    "float",
+                    "spin",
+                    "path"
+                  ]
+                },
+                "seconds": {
+                  "type": "number"
+                },
+                "pause": {
+                  "type": "number"
+                },
+                "delay": {
+                  "type": "number"
+                },
+                "move": {
+                  "type": [
+                    "array",
+                    "null"
+                  ],
+                  "items": {
+                    "type": "number"
+                  }
+                },
+                "path": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "action": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "chat.live",
+              "chat.open",
+              "download.clear",
+              "game.favorite",
+              "game.folder",
+              "game.manage",
+              "game.manual",
+              "game.menu",
+              "game.page",
+              "game.play",
+              "game.primary",
+              "game.stop",
+              "game.verify",
+              "library.favorites",
+              "library.filter",
+              "library.installed",
+              "library.next",
+              "library.previous",
+              "library.random",
+              "library.refresh",
+              "library.search",
+              "nav.back",
+              "nav.depot",
+              "nav.downloads",
+              "nav.library",
+              "nav.settings",
+              "skin.animations",
+              "window.close",
+              "window.maximize",
+              "window.menu",
+              "window.minimize"
+            ]
+          },
+          "label": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "shape": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "images": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "bind": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "chat.people",
+              "download.detail",
+              "download.progress",
+              "download.queue",
+              "download.remaining",
+              "download.speed",
+              "download.title",
+              "game.genres",
+              "game.lastPlayed",
+              "game.players",
+              "game.primary",
+              "game.released",
+              "game.size",
+              "game.title",
+              "launcher.status",
+              "library.count",
+              "library.filter",
+              "library.installed",
+              "library.playTime",
+              "library.position",
+              "page.title",
+              "player.name",
+              "players.playing",
+              "server.status"
+            ]
+          },
+          "empty": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "fontSize": {
+            "type": "number"
+          },
+          "color": {
+            "type": "string"
+          },
+          "align": {
+            "enum": [
+              "left",
+              "center",
+              "right"
+            ]
+          },
+          "image": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "bold": {
+            "type": "boolean"
+          },
+          "italic": {
+            "type": "boolean"
+          },
+          "view": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "chat.live",
+              "download.graph",
+              "download.ring",
+              "game.cover",
+              "library.favorites",
+              "library.list",
+              "library.mostPlayed",
+              "library.recent",
+              "library.search",
+              "players.playing"
+            ]
+          },
+          "accent": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "rowHeight": {
+            "type": "number"
+          },
+          "scroll": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "number"
+            }
+          },
+          "insets": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              }
+            }
+          }
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "additionalProperties": false,
+  "title": "LAN System skin.json, version 1",
+  "required": [
+    "schema",
+    "name",
+    "size",
+    "body",
+    "outline",
+    "content",
+    "elements"
+  ]
+}

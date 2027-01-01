@@ -155,6 +155,10 @@ public partial class ChatWindowViewModel : ViewModelBase, IDisposable
         Threads.Insert(0, WrapThread(thread));
 
         OnPropertyChanged(nameof(HasThreads));
+
+        // It may be the one with everyone, started by someone else or for someone new
+        _everyoneAt = default;
+        _ = FollowRoomAsync();
     });
 
     public async Task LoadThreadsAsync(bool force = false)
@@ -178,6 +182,7 @@ public partial class ChatWindowViewModel : ViewModelBase, IDisposable
             _initialized = true;
 
             await LoadUnreadCountsAsync();
+            await FollowRoomAsync();
         }
         catch (Exception ex)
         {
@@ -284,6 +289,7 @@ public partial class ChatWindowViewModel : ViewModelBase, IDisposable
             // The server echoes this user's own messages back to them, from here or elsewhere
             var isOwnMessage = message.UserId == GetCurrentUserId();
             var isWindowActive = false;
+            var isBeingRead = false;
 
             // Their message is what they were typing
             vm.Typing.Stop(message.UserId);
@@ -292,7 +298,7 @@ public partial class ChatWindowViewModel : ViewModelBase, IDisposable
             {
                 isWindowActive = IsWindowActive;
 
-                var isBeingRead = isWindowActive && SelectedThread?.Thread.Id == thread.Id;
+                isBeingRead = isWindowActive && SelectedThread?.Thread.Id == thread.Id || IsRoomOnShow && IsInRoom(thread);
 
                 if (isBeingRead)
                     _ = MarkThreadReadAsync(vm);
@@ -305,7 +311,7 @@ public partial class ChatWindowViewModel : ViewModelBase, IDisposable
                 MoveThreadToTop(vm);
             });
 
-            if (isOwnMessage || isWindowActive)
+            if (isOwnMessage || isWindowActive || isBeingRead)
                 return;
 
             MessageReceivedWhileInactive?.Invoke(this, (thread.Title, message.UserName));

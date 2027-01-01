@@ -752,6 +752,9 @@ public partial class InstallQueueItemViewModel : ViewModelBase
         Labeler = v => $"{ByteSize.FromBytes(v).MegaBytes:0.#}",
     } };
 
+    /// <summary>Bytes per second over the last moments, oldest first.</summary>
+    public IReadOnlyList<double> SpeedHistory => _speedValues;
+
     private void InitSpeedChart()
     {
         SpeedSeries = new ISeries[]

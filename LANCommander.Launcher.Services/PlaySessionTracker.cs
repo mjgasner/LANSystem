@@ -13,6 +13,16 @@ public static class PlaySessionTracker
     /// <summary>Raised with the game's id and whether a session is now under way. May be raised off the UI thread.</summary>
     public static event Action<Guid, bool>? Changed;
 
+    /// <summary>Whether any game is being played.</summary>
+    public static bool IsAnyActive
+    {
+        get
+        {
+            lock (Lock)
+                return Active.Count > 0;
+        }
+    }
+
     public static bool IsActive(Guid gameId)
     {
         lock (Lock)

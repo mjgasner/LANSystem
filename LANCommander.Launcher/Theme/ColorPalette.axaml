@@ -155,6 +155,8 @@
   <SolidColorBrush x:Key="TextDisabledBrush" Color="{StaticResource TextDisabled}" />
   <SolidColorBrush x:Key="BackgroundBrush" Color="{StaticResource BackgroundBase}" />
 
+  <!-- Its own key, so a skin can recolor the footer without touching anything else that is black -->
+  <SolidColorBrush x:Key="ShellFooterBrush" Color="Black" />
   <SolidColorBrush x:Key="SurfaceCanvasBrush" Color="{StaticResource Gray1}" />
   <SolidColorBrush x:Key="SurfaceChromeBrush" Color="{StaticResource Gray2}" />
   <SolidColorBrush x:Key="SurfaceBrush" Color="{StaticResource Gray3}" />

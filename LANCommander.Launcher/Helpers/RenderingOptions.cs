@@ -1,7 +1,11 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using Avalonia;
+using Avalonia.Rendering.Composition;
+using LANCommander.Launcher.Views;
+using LANCommander.SDK;
 
 namespace LANCommander.Launcher.Helpers;
 
@@ -12,6 +16,8 @@ public static class RenderingOptions
 {
     public const string RenderingModeVariable = "LANCOMMANDER_RENDERING_MODE";
     public const string CompositionModeVariable = "LANCOMMANDER_COMPOSITION_MODE";
+
+    private const long SkinGpuCacheBytes = 160 * 1024 * 1024;
 
     /// <summary>
     /// Describes the override that was applied, for logging once the logger exists.
@@ -70,6 +76,43 @@ public static class RenderingOptions
             $"composition=[{string.Join(", ", options.CompositionMode)}]";
 
         return builder.With(options);
+    }
+
+    /// <summary>
+    /// Makes an animated skin cheap to draw. Only the parts that changed are drawn again, and the graphics card may
+    /// keep a skin's artwork: with the usual 28 MB, its larger pictures would be sent there again for every frame.
+    /// Without a skin nothing changes.
+    /// </summary>
+    public static AppBuilder WithSkinRendering(this AppBuilder builder)
+    {
+        if (!StartsWithSkin())
+            return builder;
+
+        HasSkinRendering = true;
+
+        return builder
+            .With(new SkiaOptions { MaxGpuResourceSizeBytes = SkinGpuCacheBytes })
+            .With(new CompositionOptions { UseRegionDirtyRectClipping = true });
+    }
+
+    /// <summary>Whether <see cref="WithSkinRendering"/> took effect. It can't be changed once the launcher runs.</summary>
+    public static bool HasSkinRendering { get; private set; }
+
+    /// <summary>Read straight from the file, because this has to be known before anything else is set up.</summary>
+    private static bool StartsWithSkin()
+    {
+        if (Environment.GetEnvironmentVariable(MainWindow.SkinVariable) is { Length: > 0 })
+            return true;
+
+        try
+        {
+            return File.ReadLines(AppPaths.GetConfigPath(Settings.Settings.SETTINGS_FILE_NAME))
+                .Any(line => line.Trim() is var text && text.StartsWith("Skin: ", StringComparison.Ordinal) && text[6..].Trim(' ', '"', '\'') is { Length: > 0 } and not ("null" or "~"));
+        }
+        catch (Exception)
+        {
+            return false;
+        }
     }
 
     /// <summary>

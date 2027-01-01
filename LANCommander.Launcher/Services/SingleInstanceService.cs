@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.IO.Pipes;
+using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -22,16 +23,35 @@ namespace LANCommander.Launcher.Services;
 /// </summary>
 public class SingleInstanceService : IDisposable
 {
-    private const string MutexName = "lancommander-launcher-singleton";
-    private const string LockFileName = "launcher.lock";
+    private static readonly string MutexName = "lancommander-launcher-singleton" + IsolatedSuffix;
+    private static readonly string LockFileName = $"launcher{IsolatedSuffix}.lock";
 
     /// <summary>
     /// The pipe a second launcher hands its request to. On Unix it is a socket under the shared temp
     /// directory, so it carries the user's name to keep two users' launchers apart.
     /// </summary>
-    internal static readonly string DefaultPipeName = OperatingSystem.IsWindows()
+    internal static readonly string DefaultPipeName = (OperatingSystem.IsWindows()
         ? "lancommander-launcher"
-        : $"lancommander-launcher-{Environment.UserName}";
+        : $"lancommander-launcher-{Environment.UserName}") + IsolatedSuffix;
+
+    /// <summary>
+    /// A development run beside an installed launcher: Debug builds started with <c>LANCOMMANDER_ISOLATED=1</c>
+    /// and a data directory of their own share no lock or pipe with it, and leave its link handler alone. A second
+    /// run on the same data directory still hands over to the first, since both would write to one database.
+    /// </summary>
+    public static bool IsIsolated =>
+#if DEBUG
+        Environment.GetEnvironmentVariable("LANCOMMANDER_ISOLATED") == "1"
+        && !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(SDK.AppPaths.DataDirectoryEnvironmentVariable));
+#else
+        false;
+#endif
+
+    private static string IsolatedSuffix => IsIsolated
+        ? "-" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(
+            Path.GetFullPath(Environment.GetEnvironmentVariable(SDK.AppPaths.DataDirectoryEnvironmentVariable)!).TrimEnd('/', '\\').ToUpperInvariant())))[..16]
+        : "";
+
     private const string OpenUrlPrefix = "open-url:";
 
     /// <summary>Messages kept while the launcher starts. Past this the oldest are dropped.</summary>
