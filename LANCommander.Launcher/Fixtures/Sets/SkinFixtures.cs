@@ -88,7 +88,7 @@ public static class SkinFixtures
         {
             var window = create(context);
 
-            window.ApplySkin(Skin.Load("Orbital"));
+            window.ApplySkin(Skin.Load("Orbital", pixelsPerUnit: 1));
 
             return window;
         })

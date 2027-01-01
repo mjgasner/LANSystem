@@ -179,6 +179,7 @@ internal static class SkinPanels
                     new Setter(Layoutable.HeightProperty, element.RowHeight),
                     new Setter(InputElement.CursorProperty, new Cursor(StandardCursorType.Hand)),
                     new Setter(InputElement.FocusableProperty, true),
+                    new Setter(AutomationProperties.NameProperty, new Binding(nameof(GameItemViewModel.Title))),
                     new Setter(GameContextMenu.IsEnabledProperty, true),
                 },
             },
@@ -244,7 +245,7 @@ internal static class SkinPanels
         if (element.Scroll == null)
             return list;
 
-        var thumb = new SkinScrollThumb(list, skin.Image(element.Images!["thumb"]), skin.Definition.ImageScale)
+        var thumb = new SkinScrollThumb(list, skin.Image(element.Images!["thumb"]), skin.ImageScale)
         {
             Width = element.Scroll[2],
             Height = element.Scroll[3],

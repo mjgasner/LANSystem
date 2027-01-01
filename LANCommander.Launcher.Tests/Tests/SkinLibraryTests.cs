@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
@@ -12,6 +13,7 @@ using Avalonia.VisualTree;
 using LANCommander.Launcher.Fixtures;
 using LANCommander.Launcher.Skins;
 using LANCommander.Launcher.ViewModels;
+using LANCommander.Launcher.ViewModels.Components;
 using LANCommander.Launcher.Views;
 using Xunit;
 
@@ -173,6 +175,7 @@ public class SkinLibraryTests : IDisposable
         Click(Center(row));
 
         Assert.Same(game, Library.SelectedGame);
+        Assert.Equal(((GameItemViewModel)game!).Title, AutomationProperties.GetName(row));
         Assert.True(row.GetVisualDescendants().OfType<Image>().First().IsEffectivelyVisible, "the chosen row isn't marked");
     }
 
@@ -205,6 +208,37 @@ public class SkinLibraryTests : IDisposable
         Dispatcher.UIThread.RunJobs();
 
         Assert.True(Shows("Offline"));
+    }
+
+    [AvaloniaFact]
+    public void ArtworkIsLoadedNoLargerThanItIsShown()
+    {
+        Open();
+
+        using var ordinary = Skin.Load("Orbital", pixelsPerUnit: 1);
+        using var sharp = Skin.Load("Orbital", pixelsPerUnit: 3);
+
+        Assert.Equal(1448, ordinary.Image(ordinary.Definition.Body).PixelSize.Width);
+        Assert.Equal(2896, sharp.Image(sharp.Definition.Body).PixelSize.Width);
+    }
+
+    [AvaloniaFact]
+    public void WindowIsCutAlongTheArtwork()
+    {
+        Open();
+
+        using var skin = Skin.Load("Orbital", pixelsPerUnit: 1);
+
+        Assert.All(new[] { new Point(5, 5), new Point(1443, 5), new Point(5, 1080), new Point(1443, 1080) },
+            corner => Assert.False(skin.Outline(1).FillContains(corner)));
+
+        // The page frame reaches past the library's edge, so the shape grows with it
+        var onlyWithPage = new Point(1432, 268);
+        Assert.False(skin.Outline(1).FillContains(onlyWithPage));
+        Assert.True(skin.Outline(1, withFrame: true).FillContains(onlyWithPage));
+
+        foreach (var button in Buttons())
+            Assert.True(skin.Outline(1).FillContains(Center(button)), $"{button.Action} is cut off");
     }
 
     private bool Shows(string text) => Layer.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == text && t.IsEffectivelyVisible);

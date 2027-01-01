@@ -42,6 +42,8 @@ public partial class MainWindow
 
     private double _skinScale;
 
+    private bool _showsSkinFrame;
+
     /// <summary>Whether a skin is on show. False while a chosen one is set aside for full screen.</summary>
     public bool IsSkinned => _undoSkin.Count > 0;
 
@@ -53,7 +55,8 @@ public partial class MainWindow
 
         try
         {
-            ApplySkin(Skin.Load(requested.Trim()));
+            // For the sharpest screen, because the window can be moved to it
+            ApplySkin(Skin.Load(requested.Trim(), Screens.All.Select(s => s.Scaling).Append(1).Max()));
 
             logger?.LogInformation("Skin {Skin}: {State}", requested, IsSkinned ? "applied" : "not shown at this window size");
         }
@@ -160,6 +163,20 @@ public partial class MainWindow
         Override(MainContent, ClipToBoundsProperty, true);
         Override(MainContent, ClipProperty, skin.ContentShape(scale));
 
+        if (skin.Definition.Content.Surface is { } surface)
+        {
+            string[] surfaces = ["ShellFooterBrush", "SurfaceBrush"];
+
+            foreach (var key in surfaces)
+                MainContent.Resources[key] = new SolidColorBrush(Color.Parse(surface));
+
+            _undoSkin.Add(() =>
+            {
+                foreach (var key in surfaces)
+                    MainContent.Resources.Remove(key);
+            });
+        }
+
         var body = new Image { Source = skin.Image(skin.Definition.Body), Stretch = Stretch.Fill, ZIndex = -1 };
         RenderOptions.SetBitmapInterpolationMode(body, Avalonia.Media.Imaging.BitmapInterpolationMode.HighQuality);
 
@@ -234,9 +251,16 @@ public partial class MainWindow
             if (frame != null)
                 frame.IsVisible = showPage;
 
+            if (frame != null && _showsSkinFrame != showPage)
+            {
+                _showsSkinFrame = showPage;
+                ShapeWindow();
+            }
+
             if (!main.IsShellActive)
             {
                 inset?.Dispose();
+            _showsSkinFrame = false;
                 inset = null;
             }
             else if (skin.Definition.Content.Inset is { } sides)
@@ -316,10 +340,10 @@ public partial class MainWindow
 
         // The layer manager holds dialogs as well as the page, so their dimming keeps to the shape too
         if (LayerManager is { } layers)
-            layers.Clip = skin.Outline(_skinScale);
+            layers.Clip = skin.Outline(_skinScale, _showsSkinFrame);
 
         if (OperatingSystem.IsWindows() && TryGetPlatformHandle()?.Handle is { } handle && handle != IntPtr.Zero)
-            WindowRegion.Apply(handle, skin.Definition.Outline, _skinScale * RenderScaling);
+            WindowRegion.Apply(handle, skin.OutlinePath(_showsSkinFrame), _skinScale * RenderScaling);
     }
 
     private void UnshapeWindow()

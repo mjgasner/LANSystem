@@ -48,9 +48,13 @@ public sealed partial class Skin : IDisposable
     /// <summary>Whether the skin draws the library itself, and only opens for the launcher's other pages.</summary>
     public bool ShowsLibrary { get; }
 
-    private Skin(SkinDefinition definition, Func<string, Stream> open, string? fontFolder)
+    /// <summary>Pixels per design unit in the artwork as loaded, at most the skin's own.</summary>
+    public double ImageScale { get; }
+
+    private Skin(SkinDefinition definition, Func<string, Stream> open, string? fontFolder, double pixelsPerUnit)
     {
         Definition = definition;
+        ImageScale = Math.Min(definition.ImageScale, Math.Max(1, pixelsPerUnit));
 
         Require(definition.Schema == CurrentSchema, $"schema {definition.Schema} is not supported (expected {CurrentSchema})");
         Require(definition.Name is { Length: > 0 and <= 80 }, "name is missing or too long");
@@ -72,8 +76,15 @@ public sealed partial class Skin : IDisposable
             Require(inset is [>= 0, >= 0, >= 0, >= 0] && Content.Width - inset[0] - inset[2] >= 600 && Content.Height - inset[1] - inset[3] >= 400,
                 "content inset must be four numbers that leave at least 600x400");
 
+        Require(definition.Content.Surface is not { } surface || Color.TryParse(surface, out _), $"'{definition.Content.Surface}' is not a color");
+
         if (definition.Content.Frame is { } frame)
+        {
             ReadRect(frame.Rect, "content frame");
+
+            if (frame.Outline != null)
+                ReadShape(frame.Outline, "content frame outline");
+        }
 
         if (definition.Font is { } font)
         {
@@ -109,18 +120,22 @@ public sealed partial class Skin : IDisposable
     /// <summary>
     /// Loads a skin by the name of one bundled with the launcher, or from the folder at a full path.
     /// </summary>
+    /// <param name="pixelsPerUnit">
+    /// The sharpest the artwork will be shown. Loading it no larger saves memory: a skin drawn for high-DPI screens
+    /// takes four times as much as an ordinary screen can show.
+    /// </param>
     /// <exception cref="SkinException">The skin is missing, malformed or unsafe to use.</exception>
-    public static Skin Load(string nameOrPath)
+    public static Skin Load(string nameOrPath, double pixelsPerUnit = double.MaxValue)
     {
         if (Path.IsPathFullyQualified(nameOrPath))
-            return Load(file => File.OpenRead(Path.Combine(nameOrPath, file)));
+            return Load(file => File.OpenRead(Path.Combine(nameOrPath, file)), pixelsPerUnit: pixelsPerUnit);
 
         Require(FolderName().IsMatch(nameOrPath), $"'{nameOrPath}' is neither a bundled skin's name nor a full path");
 
-        return Load(file => AssetLoader.Open(new Uri($"{BundledRoot}{nameOrPath}/{file}")), $"{BundledRoot}{nameOrPath}");
+        return Load(file => AssetLoader.Open(new Uri($"{BundledRoot}{nameOrPath}/{file}")), $"{BundledRoot}{nameOrPath}", pixelsPerUnit);
     }
 
-    internal static Skin Load(Func<string, Stream> open, string? fontFolder = null)
+    internal static Skin Load(Func<string, Stream> open, string? fontFolder = null, double pixelsPerUnit = double.MaxValue)
     {
         try
         {
@@ -129,7 +144,7 @@ public sealed partial class Skin : IDisposable
             var definition = JsonSerializer.Deserialize(stream, SkinJsonContext.Default.SkinDefinition)
                              ?? throw new SkinException("skin.json is empty");
 
-            return new Skin(definition, open, fontFolder);
+            return new Skin(definition, open, fontFolder, pixelsPerUnit);
         }
         catch (SkinException)
         {
@@ -145,7 +160,9 @@ public sealed partial class Skin : IDisposable
     public Bitmap Image(string file) => _images[file];
 
     /// <summary>The window's shape, scaled.</summary>
-    public Geometry Outline(double scale) => Scaled(Definition.Outline, scale);
+    public Geometry Outline(double scale, bool withFrame = false) => Scaled(OutlinePath(withFrame), scale);
+
+    public string OutlinePath(bool withFrame) => withFrame && Definition.Content.Frame?.Outline is { } outline ? outline : Definition.Outline;
 
     /// <summary>The opening for the launcher's pages, scaled and relative to the opening's own corner.</summary>
     public Geometry? ContentShape(double scale)
@@ -279,14 +296,20 @@ public sealed partial class Skin : IDisposable
         using var stream = OpenLimited(file, open);
 
         // The size in the header first: a small file can unpack to far more memory than this is worth
+        int width;
+
         using (var codec = SKCodec.Create(new SKMemoryStream(stream.ToArray())))
         {
             Require(codec != null, $"{file} is not an image");
             Require((long)codec!.Info.Width * codec.Info.Height <= MaxImagePixels, $"{file} is too large");
+
+            width = codec.Info.Width;
         }
 
         stream.Position = 0;
-        _images[file] = new Bitmap(stream);
+        _images[file] = ImageScale < Definition.ImageScale
+            ? Bitmap.DecodeToWidth(stream, Math.Max(1, (int)Math.Ceiling(width * ImageScale / Definition.ImageScale)), BitmapInterpolationMode.HighQuality)
+            : new Bitmap(stream);
     }
 
     private static MemoryStream OpenLimited(string file, Func<string, Stream> open)

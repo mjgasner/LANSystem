@@ -45,6 +45,9 @@ public sealed class SkinContent
     /// </summary>
     public double[]? Inset { get; set; }
 
+    /// <summary>The color of the pages' bars and cards, to suit the artwork around them.</summary>
+    public string? Surface { get; set; }
+
     /// <summary>Artwork shown behind the pages, for a skin that only opens up while a page is on show.</summary>
     public SkinFrame? Frame { get; set; }
 }
@@ -53,6 +56,9 @@ public sealed class SkinFrame
 {
     public double[] Rect { get; set; } = [];
     public string Image { get; set; } = string.Empty;
+
+    /// <summary>The window's shape while the frame is on show, for one that reaches outside the skin's own.</summary>
+    public string? Outline { get; set; }
 }
 
 public sealed class SkinElement

@@ -51,6 +51,9 @@ public class SkinTests
         { "element outside the window", json => json["elements"]![0]!["rect"] = new JsonArray(1210, 0, 50, 50) },
         { "opening too small", json => json["content"]!["rect"] = new JsonArray(0, 0, 100, 100) },
         { "no way to close the window", json => json["elements"]!.AsArray().RemoveAll(e => (string?)e!["action"] == SkinActions.Close) },
+        { "inset leaving no room", json => json["content"]!["inset"] = new JsonArray(500, 0, 500, 0) },
+        { "surface that isn't a color", json => json["content"]!["surface"] = "mostly blue" },
+        { "unknown condition", json => json["elements"]![0]!["when"] = new JsonArray("raining") },
         { "null elements", json => json["elements"] = null },
     };
 

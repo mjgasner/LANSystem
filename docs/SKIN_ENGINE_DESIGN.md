@@ -38,7 +38,7 @@ A folder with `skin.json` and PNG or JPEG files. `Assets/Skins/Reactor` is a fra
 | `body` | The main artwork |
 | `outline` | Window shape as SVG path data. Prefix `F1` and wind a contour the other way to cut a hole |
 | `font` | A font family in the folder. Bundled skins only, because fonts are parsed by native code |
-| `content` | `rect` for the pages (at least 600x400), an optional `shape`, an `inset` that keeps signed-in pages off curved edges, and a `frame` image shown only behind a page |
+| `content` | `rect` for the pages (at least 600x400), an optional `shape`, an `inset` that keeps signed-in pages off curved edges, a `surface` color for the pages' bars and cards, and a `frame` image shown only behind a page, which can have its own window `outline` |
 | `elements` | `button`, `text`, `progress`, `image` or `panel`, each with a `rect` and an optional `when` |
 
 `when` lists what must all be true: `library` (the skin's own library is on show), `page` (one of the launcher's pages is), `online`, `offline`, `downloading`.
@@ -88,7 +88,7 @@ Skin buttons are real buttons: Tab, Enter, gamepad navigation, screen reader nam
 
 - Text keeps its normal size. Skins shrink to fit the screen down to 66%, as long as the pages keep a width of 780; below that the standard window is used.
 - Artwork is static, so an idle skin should redraw nothing.
-- Each skin's artwork is decoded in full: Reactor's body takes about 14 MB, Orbital's about 25 MB and its page frame 17 MB. Decode to the size shown in M1.
+- Artwork is held in memory decoded: Reactor's body takes about 14 MB, Orbital's about 25 MB and its page frame 17 MB at full size. Artwork is loaded no sharper than the sharpest screen can show, which on an ordinary screen is a quarter of that.
 - Cost on a dual-core PC with 4 GB and a hard drive is **not measured**.
 
 ## Try it
