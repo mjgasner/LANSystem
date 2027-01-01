@@ -242,11 +242,35 @@ public class SkinLibraryTests : IDisposable
             Assert.True(skin.Outline(1).FillContains(Center(button)), $"{button.Action} is cut off");
     }
 
+    [AvaloniaFact]
+    public void SkinShrinksToASmallScreenAndStillWorks()
+    {
+        Open("Skin.Orbital.SmallScreen");
+
+        Assert.True(_window.IsSkinned);
+        Assert.Equal(552, _window.Height, 1);
+
+        foreach (var button in Buttons())
+            Assert.True(Hit(button), $"something covers {button.Action}");
+
+        Click(SkinActions.Settings);
+        Assert.True(ShowsPage);
+
+        // The page keeps the width it needs and is drawn smaller to fit the opening
+        var page = _window.FindControl<ContentControl>("MainContent")!;
+        Assert.True(page.Bounds.Width >= 899, $"the page is {page.Bounds.Width} wide");
+
+        var save = page.GetVisualDescendants().OfType<Button>().First(b => b.Command == Shell.SettingsViewModel.SaveCommand);
+        var at = Center(save);
+        Assert.True(new Rect(_window.Bounds.Size).Contains(at));
+        Assert.True(_window.InputHitTest(at) is Visual hit && (hit == save || save.IsVisualAncestorOf(hit)));
+    }
+
     private bool Shows(string text) => Layer.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == text && t.IsEffectivelyVisible);
 
-    private void Open()
+    private void Open(string fixture = "Skin.Orbital")
     {
-        _window = (MainWindow)FixtureHost.Show(FixtureCatalog.Get("Skin.Orbital"), _context);
+        _window = (MainWindow)FixtureHost.Show(FixtureCatalog.Get(fixture), _context);
         AvaloniaHeadlessPlatform.ForceRenderTimerTick();
     }
 

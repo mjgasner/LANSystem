@@ -2,6 +2,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Avalonia;
 using Avalonia.VisualTree;
 using LANCommander.Launcher.Settings.Enums;
 using LANCommander.Launcher.Skins;
@@ -70,6 +71,21 @@ public static class SkinFixtures
 
             return context.MainWindow(context.Main.LoginViewModel);
         }),
+
+        // As over Remote Desktop on a small, sharp screen: everything shrinks, the pages too
+        Orbital("Skin.Orbital.SmallScreen", "The Orbital library on a screen too small for it", context =>
+        {
+            Seed(context);
+
+            return context.ShellWindow(GameDetailFixtures.Fill(context.Shell.GameDetailViewModel, FixtureGames.Quake3));
+        }, new Size(1240, 552)),
+
+        Orbital("Skin.Orbital.SmallScreen.Settings", "Settings in the Orbital skin on a screen too small for it", context =>
+        {
+            Seed(context);
+
+            return context.ShellWindow(context.Shell.SettingsViewModel);
+        }, new Size(1240, 552)),
     ];
 
     private static void Seed(FixtureContext context)
@@ -83,18 +99,19 @@ public static class SkinFixtures
         DownloadFixtures.SeedQueue(context.Shell.DownloadQueue, expanded: false);
     }
 
-    private static ViewFixture Orbital(string name, string description, Func<FixtureContext, MainWindow> create) =>
+    private static ViewFixture Orbital(string name, string description, Func<FixtureContext, MainWindow> create, Size? screen = null) =>
         new(name, description, context =>
         {
             var window = create(context);
 
+            window.SkinSpace = screen;
             window.ApplySkin(Skin.Load("Orbital", pixelsPerUnit: 1));
 
             return window;
         })
         {
-            Width = 1448,
-            Height = 1086,
+            Width = screen is { } small ? small.Height * 1448 / 1086 : 1448,
+            Height = screen?.Height ?? 1086,
             Prepare = (_, window) => window.GetVisualDescendants().OfType<SkinLayer>().Single().State.SeedFixture(History, Playing, FixtureContext.Now),
         };
 

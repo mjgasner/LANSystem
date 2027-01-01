@@ -27,11 +27,14 @@ public partial class MainWindow
     /// <summary>A bundled skin's name, or the full path of a folder holding one.</summary>
     public const string SkinVariable = "LANCOMMANDER_SKIN";
 
-    /// <summary>With an opening narrower than this on screen the launcher's pages don't fit, so the standard window is used.</summary>
-    private const double MinPageWidth = 780;
+    /// <summary>The launcher's pages need this width. In an opening narrower than this on screen they are drawn smaller.</summary>
+    private const double MinPageWidth = 900;
 
-    /// <summary>Below this a skin's text is too small to read, however large its opening.</summary>
-    private const double MinSkinScale = 0.66;
+    /// <summary>
+    /// Below this the standard window is used. Kept low because someone who chose a skin wants to see it, and a
+    /// screen this small in units is often a sharp one at a high scaling, where the text is still readable.
+    /// </summary>
+    private const double MinSkinScale = 0.4;
 
     private readonly List<Action> _undoSkin = [];
 
@@ -74,6 +77,7 @@ public partial class MainWindow
         RemoveSkin();
 
         _skin = skin;
+        Screens.Changed += OnScreensChanged;
 
         ShowSkin();
     }
@@ -90,7 +94,33 @@ public partial class MainWindow
 
         _skin?.Dispose();
         _skin = null;
+
+        Screens.Changed -= OnScreensChanged;
     }
+
+    /// <summary>Fits the skin again when the screen changes under it, as Remote Desktop does when it connects.</summary>
+    private void OnScreensChanged(object? sender, EventArgs e) => Dispatcher.UIThread.Post(() =>
+    {
+        if (_skin is not { } skin || WindowState is WindowState.Maximized or WindowState.FullScreen || FitSkin(skin.Size) == _skinScale)
+            return;
+
+        HideSkin();
+
+        if (_standardSize is { } standard)
+            (Width, Height, CanResize) = standard;
+
+        ShowSkin();
+
+        // A smaller screen can leave the window partly outside it
+        if (IsSkinned && (Screens.ScreenFromWindow(this) ?? Screens.Primary)?.WorkingArea is { } area)
+        {
+            var size = PixelSize.FromSize(new Size(Width, Height), RenderScaling);
+
+            Position = new PixelPoint(
+                Math.Clamp(Position.X, area.X, Math.Max(area.X, area.Right - size.Width)),
+                Math.Clamp(Position.Y, area.Y, Math.Max(area.Y, area.Bottom - size.Height)));
+        }
+    });
 
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
@@ -117,7 +147,7 @@ public partial class MainWindow
 
         _skinScale = FitSkin(skin.Size);
 
-        if (_skinScale < MinSkinScale || skin.Content.Width * _skinScale < Math.Min(MinPageWidth, skin.Content.Width))
+        if (_skinScale < MinSkinScale)
             return;
 
         try
@@ -155,13 +185,22 @@ public partial class MainWindow
         Override(ResizeGrips, IsVisibleProperty, false);
         Override(TitleBar, IsVisibleProperty, false);
 
-        Override(MainContent, MarginProperty, new Thickness(
-            skin.Content.X * scale,
-            skin.Content.Y * scale,
-            (skin.Size.Width - skin.Content.Right) * scale,
-            (skin.Size.Height - skin.Content.Bottom) * scale));
+        var zoom = Math.Min(1, skin.Content.Width * scale / Math.Min(MinPageWidth, skin.Content.Width));
+        var pageScale = scale / zoom;
+
+        Override(MainContent, MarginProperty, new Thickness(skin.Content.X * scale, skin.Content.Y * scale, 0, 0));
+        Override(MainContent, WidthProperty, skin.Content.Width * pageScale);
+        Override(MainContent, HeightProperty, skin.Content.Height * pageScale);
+        Override(MainContent, HorizontalAlignmentProperty, Avalonia.Layout.HorizontalAlignment.Left);
+        Override(MainContent, VerticalAlignmentProperty, Avalonia.Layout.VerticalAlignment.Top);
         Override(MainContent, ClipToBoundsProperty, true);
-        Override(MainContent, ClipProperty, skin.ContentShape(scale));
+        Override(MainContent, ClipProperty, skin.ContentShape(pageScale));
+
+        if (zoom < 1)
+        {
+            Override(MainContent, RenderTransformOriginProperty, RelativePoint.TopLeft);
+            Override(MainContent, RenderTransformProperty, new ScaleTransform(zoom, zoom));
+        }
 
         if (skin.Definition.Content.Surface is { } surface)
         {
@@ -203,7 +242,7 @@ public partial class MainWindow
         });
 
         if (skin.ShowsLibrary)
-            FollowSkinPage(skin, main, state, scale);
+            FollowSkinPage(skin, main, state, scale, pageScale);
 
         ShapeWindow();
         Opened += OnSkinShapeChanged;
@@ -218,7 +257,7 @@ public partial class MainWindow
     }
 
     /// <summary>For a skin that draws the library itself: shows the pages, and the artwork behind them, only for the rest.</summary>
-    private void FollowSkinPage(Skin skin, MainWindowViewModel main, SkinState state, double scale)
+    private void FollowSkinPage(Skin skin, MainWindowViewModel main, SkinState state, double scale, double pageScale)
     {
         Image? frame = null;
 
@@ -264,7 +303,7 @@ public partial class MainWindow
                 inset = null;
             }
             else if (skin.Definition.Content.Inset is { } sides)
-                inset ??= MainContent.SetValue(PaddingProperty, new Thickness(sides[0], sides[1], sides[2], sides[3]) * scale, BindingPriority.Animation);
+                inset ??= MainContent.SetValue(PaddingProperty, new Thickness(sides[0], sides[1], sides[2], sides[3]) * pageScale, BindingPriority.Animation);
 
             if (showPage)
             {
@@ -297,9 +336,15 @@ public partial class MainWindow
         _undoSkin.Clear();
     }
 
+    /// <summary>Stands in for the screen's free space, for fixtures and tests.</summary>
+    internal Size? SkinSpace { get; set; }
+
     /// <summary>Full size, or as large as the screen has room for.</summary>
     private double FitSkin(Size size)
     {
+        if (SkinSpace is { } space)
+            return Math.Min(1, Math.Min(space.Width / size.Width, space.Height / size.Height));
+
         if ((Screens.ScreenFromWindow(this) ?? Screens.Primary) is not { } screen)
             return 1;
 

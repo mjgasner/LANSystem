@@ -86,7 +86,7 @@ Skin buttons are real buttons: Tab, Enter, gamepad navigation, screen reader nam
 
 ## Older PCs
 
-- Text keeps its normal size. Skins shrink to fit the screen down to 66%, as long as the pages keep a width of 780; below that the standard window is used.
+- Text keeps its normal size. Skins shrink to fit the screen down to 40%, and fit again when the screen changes; below that the standard window is used. Pages are laid out at least 900 wide and drawn smaller when the opening is narrower.
 - Artwork is static, so an idle skin should redraw nothing.
 - Artwork is held in memory decoded: Reactor's body takes about 14 MB, Orbital's about 25 MB and its page frame 17 MB at full size. Artwork is loaded no sharper than the sharpest screen can show, which on an ordinary screen is a quarter of that.
 - Cost on a dual-core PC with 4 GB and a hard drive is **not measured**.
